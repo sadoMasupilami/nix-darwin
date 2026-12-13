@@ -105,6 +105,9 @@ def main() -> int:
 
     from huggingface_hub import snapshot_download
 
+    # Download and validate every model before activating any: a download that
+    # fails halfway must not leave the new ASR model paired with the old aligner.
+    snapshots = []
     for spec in MODELS:
         print(f"Lade {spec.repo_id} bei Revision {spec.revision} ...")
         downloaded = snapshot_download(
@@ -114,7 +117,8 @@ def main() -> int:
             allow_patterns=list(ALLOW_PATTERNS),
             local_files_only=args.offline,
         )
-        snapshot = validate_snapshot(Path(downloaded), spec)
+        snapshots.append((spec, validate_snapshot(Path(downloaded), spec)))
+    for spec, snapshot in snapshots:
         activate_snapshot(models_dir, spec, snapshot)
 
     print(f"Modelle sind revisionsfest unter {models_dir} aktiviert.")

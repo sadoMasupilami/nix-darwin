@@ -98,8 +98,11 @@ base_from_pwd() {
   IFS=/ read -ra parts <<<"$group"
   for ((k = ${#parts[@]}; k > 0; k--)); do
     prefix=$(IFS=/ && echo "${parts[*]:0:k}")
-    if [[ "$PWD" == */"$prefix" ]]; then
-      echo "${PWD%/"$prefix"}"
+    # Case-insensitive like the group filter below, or `glab-sync Group`
+    # inside .../group would clone the whole group again one level deeper.
+    if [[ "${PWD,,}" == */"${prefix,,}" ]]; then
+      k=${PWD:0:${#PWD}-${#prefix}-1}
+      echo "${k:-/}"
       return
     fi
   done

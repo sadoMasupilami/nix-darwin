@@ -43,7 +43,11 @@ jobs:
           FLAKE_LOCK: ${{ inputs.flake-lock }}
         run: printf '%s\n' "$FLAKE_LOCK" > flake.lock
       - name: Evaluate all flake checks
-        run: nix flake check --all-systems --no-build --show-trace
+        # Evaluation warnings (such as the overlay's version guard) show up as
+        # annotations instead of staying buried in a green log.
+        run: |
+          nix flake check --all-systems --no-build --show-trace 2>&1 | tee "$RUNNER_TEMP/eval.log"
+          { grep -F 'evaluation warning:' "$RUNNER_TEMP/eval.log" || true; } | sort -u | sed 's/^/::warning::/'
 
   build:
     name: ${{ matrix.name }}

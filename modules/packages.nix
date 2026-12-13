@@ -3,7 +3,9 @@ let
   isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
 
   # macOS only lacks telnet. All of inetutils would shadow Apple's ifconfig,
-  # ping, traceroute, hostname, whois and logger.
+  # ping, traceroute, hostname, whois and logger; unixtools.ifconfig and
+  # unixtools.netstat would do the same with an older network_cmds build, so
+  # they are Linux-only too.
   inetutilsTelnet = pkgs.runCommandLocal "inetutils-telnet" { } ''
     mkdir -p "$out/bin"
     ln -s ${pkgs.inetutils}/bin/telnet "$out/bin/telnet"
@@ -13,8 +15,6 @@ in
   home.packages =
     with pkgs;
     [
-      unixtools.ifconfig
-      unixtools.netstat
       awscli2
       yq-go
       jq
@@ -54,5 +54,9 @@ in
       ripgrep
     ]
     ++ lib.optionals isDarwin [ inetutilsTelnet ]
-    ++ lib.optionals (!isDarwin) [ inetutils ];
+    ++ lib.optionals (!isDarwin) [
+      inetutils
+      unixtools.ifconfig
+      unixtools.netstat
+    ];
 }

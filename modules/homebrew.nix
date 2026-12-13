@@ -192,9 +192,11 @@ in
           if [ -d ${config.homebrew.prefix}/Caskroom/"$cask" ] \
             && [ ! -L ${config.homebrew.prefix}/var/homebrew/pinned_casks/"$cask" ]; then
             echo >&2 "Pinning self-updating cask $cask..."
-            PATH="${config.homebrew.prefix}/bin:$PATH" \
-              sudo --preserve-env=PATH --user=${lib.escapeShellArg config.homebrew.user} --set-home \
-              env HOMEBREW_NO_AUTO_UPDATE=1 brew pin --cask "$cask" </dev/null \
+            # sudo and env by absolute path: this runs as root, and a `sudo`
+            # in the user-writable Homebrew prefix must never be picked up.
+            /usr/bin/sudo --user=${lib.escapeShellArg config.homebrew.user} --set-home \
+              /usr/bin/env PATH="${config.homebrew.prefix}/bin:$PATH" HOMEBREW_NO_AUTO_UPDATE=1 \
+              brew pin --cask "$cask" </dev/null \
               || echo >&2 "warning: could not pin $cask; brew bundle may reinstall it over the self-updated app"
           fi
         done
@@ -228,8 +230,8 @@ in
       if [ -f ${config.homebrew.prefix}/bin/brew ]; then
         homebrewCleanupExitCode=0
         homebrewCleanupResult=$(
-          PATH="${config.homebrew.prefix}/bin:${lib.makeBinPath [ pkgs.mas ]}:$PATH" \
-            sudo --preserve-env=PATH --user=${lib.escapeShellArg config.homebrew.user} --set-home \
+          /usr/bin/sudo --user=${lib.escapeShellArg config.homebrew.user} --set-home \
+            /usr/bin/env PATH="${config.homebrew.prefix}/bin:${lib.makeBinPath [ pkgs.mas ]}:$PATH" \
             ${homebrewPreflight}/bin/brew bundle cleanup --all --zap --file=${brewfile} </dev/null 2>&1
         ) || homebrewCleanupExitCode=$?
         # Exit status 1 is also brew's generic crash status. Only an actual

@@ -12,7 +12,7 @@ let
   # deployment target, so the same closure works from macOS 14 onward.
   compatible =
     wheel:
-    builtins.match ".*-(cp313-cp313|cp3[0-9]-abi3|py3-none|py2.py3-none)-(any|macosx_(10|11|12|13|14)_[0-9]+_(arm64|universal2))\\.whl" wheel.url
+    builtins.match ".*-(cp313-cp313|cp3([0-9]|1[0-3])-abi3|py3-none|py2.py3-none)-(any|macosx_(10|11|12|13|14)_[0-9]+_(arm64|universal2))\\.whl" wheel.url
     != null;
   selectWheel =
     package:

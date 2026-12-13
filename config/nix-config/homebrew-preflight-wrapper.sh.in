@@ -52,7 +52,7 @@ export HOMEBREW_DEV_CMD_RUN=1
 # the promised preflight read-only; a real activation may still index/install.
 export MAS_NO_AUTO_INDEX=1
 
-# The disposable library contains only the four locked declarative taps. Seed
+# The disposable library contains only the three locked declarative taps. Seed
 # the disposable config with the explicit tap trust entries that activation
 # will persist, instead of reading or writing the real trust database. Formula
 # and cask definitions are loaded exclusively from those pinned local checkouts.

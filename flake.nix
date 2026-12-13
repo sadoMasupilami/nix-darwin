@@ -322,7 +322,6 @@
           inherit (machineConfig.darwin)
             homeDirectory
             hostName
-            repoDirectory
             stateVersion
             ;
         };

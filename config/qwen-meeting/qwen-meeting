@@ -104,9 +104,9 @@ fi
 
 validate_local_model() {
   local label="$1"
-  local path="$2"
+  local dir="$2"
 
-  if [[ ! -d "$path" || ! -f "$path/config.json" ]]; then
+  if [[ ! -d "$dir" || ! -f "$dir/config.json" ]]; then
     echo "Fehler: $label ist kein eingerichteter lokaler Modellpfad." >&2
     echo "Remote-Modellnamen sind nicht erlaubt; bitte qwen-meeting-setup ausführen." >&2
     return 1
@@ -115,19 +115,19 @@ validate_local_model() {
 
 ensure_private_directory() {
   local label="$1"
-  local path="$2"
+  local dir="$2"
   local mode
 
-  if [[ -L "$path" ]]; then
+  if [[ -L "$dir" ]]; then
     echo "Fehler: $label darf kein symbolischer Link sein." >&2
     return 1
   fi
-  if [[ -e "$path" ]]; then
-    if [[ ! -d "$path" ]]; then
+  if [[ -e "$dir" ]]; then
+    if [[ ! -d "$dir" ]]; then
       echo "Fehler: $label ist kein Verzeichnis." >&2
       return 1
     fi
-    mode="$(/usr/bin/stat -f '%Lp' "$path")"
+    mode="$(/usr/bin/stat -f '%Lp' "$dir")"
     if [[ "$mode" != 700 ]]; then
       echo "Fehler: $label ist nicht privat (erwartet: Modus 700)." >&2
       echo "Bitte die Rechte bewusst manuell mit chmod 700 korrigieren." >&2
@@ -136,8 +136,8 @@ ensure_private_directory() {
     return 0
   fi
 
-  /bin/mkdir -p "$path"
-  mode="$(/usr/bin/stat -f '%Lp' "$path")"
+  /bin/mkdir -p "$dir"
+  mode="$(/usr/bin/stat -f '%Lp' "$dir")"
   if [[ "$mode" != 700 ]]; then
     echo "Fehler: $label konnte nicht privat angelegt werden." >&2
     return 1
@@ -171,7 +171,7 @@ ensure_private_directory "Transkript-Ausgabeordner" "$OUTPUT_ROOT" || exit 6
 
 FILENAME="${INPUT:t}"
 BASENAME="${FILENAME:r}"
-SAFE_NAME="$(LC_ALL=C printf '%s' "$BASENAME" | tr -c '[:alnum:]._-' '_')"
+SAFE_NAME="$(printf '%s' "$BASENAME" | LC_ALL=C tr -c '[:alnum:]._-' '_')"
 [[ -n "$SAFE_NAME" ]] || SAFE_NAME="meeting"
 TIMESTAMP="$(date '+%Y-%m-%d_%H-%M-%S')"
 OUTPUT_DIR="$(/usr/bin/mktemp -d "$OUTPUT_ROOT/${TIMESTAMP}_${SAFE_NAME}.XXXXXX")"

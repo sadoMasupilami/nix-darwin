@@ -138,7 +138,8 @@ DISPLAY_FILE="$WORK_DIR/display.txt"
 # The temporary files are private (0600 through umask). Personal data is never
 # written to the shared /tmp log used by the previous implementation. Skipped
 # rows are reported by line number only.
-awk -v q="$QUERY" '
+# The query goes through the environment: awk -v would interpret backslashes in it.
+TEAMS_QUERY="$QUERY" awk '
   # Splits one CSV line into f[1..n]. A field may be double-quoted, with ""
   # for a literal quote, so "Doe, John" stays one name. Returns -1 when a
   # quote is never closed.
@@ -172,7 +173,7 @@ awk -v q="$QUERY" '
   function skip(line) {
     printf "teams-people.csv:%d: Zeile übersprungen (erwartet: name,email,tenantId)\n", line > "/dev/stderr"
   }
-  BEGIN { count = 0; query = tolower(q) }
+  BEGIN { count = 0; query = tolower(ENVIRON["TEAMS_QUERY"]) }
   $0 ~ /^[[:space:]]*(#|$)/ { next }
   {
     split("", fields)
@@ -206,7 +207,10 @@ if [[ "$MATCH_COUNT" -eq 0 ]]; then
 fi
 
 # One row per match, numbered so typing the number filters to that row.
-awk -F '\t' '{ printf "%-4s %s\n", $1, $3 }' "$CONTACTS_FILE" > "$DISPLAY_FILE"
+# A name that occurs more than once (the same person in two tenants) is shown
+# with its e-mail address, so the rows can be told apart.
+awk -F '\t' 'NR == FNR { n[$3]++; next } { printf "%-4s %s\n", $1, (n[$3] > 1 ? $2 : $3) }' \
+  "$CONTACTS_FILE" "$CONTACTS_FILE" > "$DISPLAY_FILE"
 /bin/chmod 600 "$DISPLAY_FILE"
 
 if [[ "$MATCH_COUNT" -eq 1 ]]; then

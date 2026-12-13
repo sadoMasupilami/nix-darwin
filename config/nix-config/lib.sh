@@ -47,7 +47,10 @@ nix_config_git_flake_ref() {
     case "$byte" in
       [A-Za-z0-9.~_/-]) encoded+=$byte ;;
       *)
-        printf -v escaped '%%%02X' "'$byte"
+        # bash 3.2 (the README bootstrap runs under /bin/bash) sign-extends
+        # bytes from 0x80 up, hence the mask.
+        printf -v escaped '%d' "'$byte"
+        printf -v escaped '%%%02X' $((escaped & 255))
         encoded+=$escaped
         ;;
     esac

@@ -606,6 +606,9 @@ FAKE_BREW_CLEANUP_STATUS=1 NIX_CONFIG_TEST_SYSTEM=Darwin \
 assert_matches "^pinned-brew <bundle> <cleanup> <--all> <--zap> <--force> <--file=$fixture/tmp/nix-config-apply\.[^/>]*/Brewfile>$" "$log_file"
 assert_before 'pinned-brew <bundle> <cleanup> <--all> <--zap> <--force>' 'sudo' "$log_file"
 assert_before 'activate checkActivation=1' '#darwin-rebuild> <--> <switch>' "$log_file"
+# The system is built before anything is removed, so a failed build leaves the
+# approved packages installed.
+assert_before '#darwinConfigurations.macos.system>' 'pinned-brew <bundle> <cleanup> <--all> <--zap> <--force>' "$log_file"
 assert_count 2 'pinned-brew <bundle> <cleanup> <--all> <--zap> <--file=' "$log_file"
 assert_count 1 '<--force>' "$log_file"
 assert_not_contains 'live-brew' "$log_file"

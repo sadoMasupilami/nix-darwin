@@ -63,10 +63,21 @@ cutoff=$(( $(date +%s) - protect_days * 86400 ))
 # stale lock survives. A dry run only reads and needs none.
 if [[ "$dry_run" == false ]]; then
   exec 9>"$lock_file"
-  if ! lockf -s -t 0 9; then
-    echo 'nix-gc-recent: another run is active, skipping' >&2
-    exit 0
-  fi
+  # 75 (EX_TEMPFAIL) is the held lock; anything else is a real failure and
+  # must not look like a skipped run forever.
+  lock_status=0
+  lockf -s -t 0 9 || lock_status=$?
+  case "$lock_status" in
+    0) ;;
+    75)
+      echo 'nix-gc-recent: another run is active, skipping' >&2
+      exit 0
+      ;;
+    *)
+      echo "nix-gc-recent: lockf failed with status $lock_status" >&2
+      exit 1
+      ;;
+  esac
 fi
 
 tmp=$(mktemp -d)
@@ -86,8 +97,10 @@ fi
 
 nix-store --gc --print-dead >"$tmp/dead"
 # Store paths contain no NUL or newline; NUL-separated input keeps xargs portable.
+# A dead path can vanish before stat sees it (a concurrent nix-collect-garbage);
+# xargs then exits 123, and the paths that are still there were listed.
 tr '\n' '\0' <"$tmp/dead" \
-  | xargs -0 -r stat -c '%X %n' \
+  | { xargs -0 -r stat -c '%X %n' 2>/dev/null || [[ $? == 123 ]]; } \
   | awk -v cutoff="$cutoff" '$1 >= cutoff { sub(/^[0-9]+ /, ""); print }' >"$tmp/recent"
 
 echo "nix-gc-recent: sparing $(wc -l <"$tmp/recent") of $(wc -l <"$tmp/dead") unreachable paths younger than $protect_days days"

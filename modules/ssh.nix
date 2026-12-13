@@ -22,7 +22,7 @@ in
   # and removes the old inline TERM setting and the obsolete DevPod include.
   # The file is only replaced when the result differs, so this is idempotent.
   home.activation.reconcileSshConfig = lib.mkIf isDarwin (
-    lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    lib.hm.dag.entryAfter [ "linkGeneration" ] ''
       ssh_dir="${config.home.homeDirectory}/.ssh"
       ssh_config="$ssh_dir/config"
 

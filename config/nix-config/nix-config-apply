@@ -87,11 +87,12 @@ remove_approved_cleanup() {
 # checkActivation that darwin-rebuild exports, so that runs the complete
 # activation without moving the profile. Calling the interpreter directly
 # keeps the empty environment plus that one variable.
-check_activation() {
-  local system
+#
+# The build comes first, before the approved cleanup: a build that fails
+# (offline, a cache miss, a full disk) must not leave the approved packages
+# removed with nothing activated.
+build_system() {
   local shebang=
-  local interpreter
-  local check_status=0
 
   # The link keeps the built system alive until the switch has used it.
   system=$(nix build --out-link "$work_dir/system" --print-out-paths --no-update-lock-file \
@@ -106,6 +107,10 @@ check_activation() {
     printf 'error: unexpected first line in %s/activate: %s\n' "$system" "$shebang" >&2
     exit 2
   fi
+}
+
+check_activation() {
+  local check_status=0
 
   sudo -- /usr/bin/env -i checkActivation=1 "$interpreter" "$system/activate" || check_status=$?
   if (( check_status != 0 )); then
@@ -115,6 +120,9 @@ check_activation() {
 }
 
 if [[ "$system_name" == Darwin ]]; then
+  system=
+  interpreter=
+  build_system
   if [[ -f "$work_dir/brew" ]]; then
     remove_approved_cleanup
   fi

@@ -111,12 +111,11 @@ require_brewfile_entry() {
   fi
 }
 
-# These applications are an explicit retention boundary for cleanup=zap.
+# These applications are an explicit retention boundary for the approved zap.
 require_brewfile_entry 'cask "chatgpt", trusted: true'
 require_brewfile_entry 'cask "silverstein/tap/minutes", args: { appdir: "/Applications" }, trusted: true'
 
-if grep -Fqx 'brew "mas", trusted: true' "$brewfile" \
-  || grep -Fqx 'brew "docker-credential-helper", trusted: true' "$brewfile"; then
+if grep -Eq '^brew "(mas|docker-credential-helper)"' "$brewfile"; then
   printf 'error: Nix-owned tools must not also be declared as Homebrew formulae\n' >&2
   exit 2
 fi
@@ -237,7 +236,8 @@ case "$bundle_status" in
     ;;
   *)
     printf 'error: Brewfile dependency check failed with exit status %s\n' "$bundle_status" >&2
-    exit "$bundle_status"
+    # Not brew's own status: exit 3 means a pending cleanup approval.
+    exit 2
     ;;
 esac
 
@@ -285,7 +285,7 @@ case "$cleanup_status" in
     ;;
   *)
     printf 'error: cleanup preview failed with exit status %s\n' "$cleanup_status" >&2
-    exit "$cleanup_status"
+    exit 2
     ;;
 esac
 

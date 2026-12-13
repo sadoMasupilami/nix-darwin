@@ -80,7 +80,7 @@ Migration ist nicht automatisiert:
    eindeutig datierten Backup-Pfad verschieben.
 3. Den Preflight erneut ausführen.
 4. Den ersten gepinnten Apply ausführen.
-5. Homebrew und alle vier Taps verifizieren; das Backup erst danach und nur mit
+5. Homebrew und alle drei Taps verifizieren; das Backup erst danach und nur mit
    separater Zustimmung entfernen.
 
 Beispiel für Schritt 2, bewusst **nicht automatisch ausgeführt**:
@@ -133,28 +133,6 @@ nix-config-update [--yes] [all|homebrew]
 nix-config-preflight
 nix-config-apply [--gc] [--accept-zap HASH]
 ```
-
-**Einmalig beim Umstieg auf die Homebrew-Prüfung in der Aktivierung** (siehe
-[Homebrew-Bereinigung und Rollbacks](#homebrew-bereinigung-und-rollbacks)):
-Bis zum ersten Apply mit dieser Prüfung stammen die Helfer in `~/.bin` aus
-einer älteren Generation. Deren `nix-config-apply` entfernt die freigegebene
-Liste nicht selbst und ruft direkt `darwin-rebuild switch` auf. Ist etwas zu
-entfernen (derzeit UltraStar Deluxe), bricht die neue Prüfung diesen Switch
-ab, nachdem er das Systemprofil schon umgestellt hat. Den ersten Apply nach
-der Umstellung deshalb mit den Helfern aus dem Checkout ausführen:
-
-```bash
-cd ~/.config/nix-darwin
-./config/nix-config/nix-config-preflight
-./config/nix-config/nix-config-apply --accept-zap HASH
-```
-
-Aus dem Checkout gestartet nennt der Preflight den vollen Pfad dieses
-`nix-config-apply`. Ist ein Apply mit dem alten Helfer bereits abgebrochen,
-vor dem nächsten Neustart das Systemprofil zurücksetzen wie unter
-[Homebrew-Bereinigung und Rollbacks](#homebrew-bereinigung-und-rollbacks)
-beschrieben. Nach dem ersten erfolgreichen Apply sind die Helfer in `~/.bin`
-auf dem neuen Stand.
 
 - `nix-config-update all` aktualisiert alle Root-Flake-Inputs und führt danach
   den Preflight aus.
@@ -298,20 +276,7 @@ Generation. Dann die zuletzt aktivierte Generation mit
 mit `sudo nix-env -p /nix/var/nix/profiles/system --switch-generation N`
 setzen; der nächste erfolgreiche Apply verlinkt `/etc` wieder passend. Nicht
 `darwin-rebuild --rollback` verwenden: Es aktiviert die vorherige Generation
-erneut und zappt bei den unten genannten alten Generationen ohne Vorschau.
-
-**Ausnahme:** Generationen, die vor dieser Umstellung mit `cleanup = "zap"`
-gebaut wurden (auf dieser Maschine derzeit `system-25` bis `system-182`), haben
-`brew bundle --file=… --cleanup --zap` (`system-25` bis `system-124`) oder
-`brew bundle --file=… --zap --force-cleanup` (`system-125` bis `system-182`)
-fest in ihrem `activate`-Skript. Ein
-Rollback oder Switch auf eine davon zappt weiterhin ohne Vorschau alle seither
-hinzugekommenen Casks samt ihrer Daten, bis diese Generationen gelöscht und
-eingesammelt sind. Welche Generationen das betrifft, zeigt read-only:
-
-```bash
-grep -lE -- '--cleanup --zap|--force-cleanup' /nix/var/nix/profiles/system-*-link/activate
-```
+erneut.
 
 Homebrew-Casks und App-Store-Apps bleiben bewusst nativ verwaltet. Gepinnte
 Tap-Quellen fixieren die Paketdefinitionen; App-eigene Updater und App-Store-
@@ -591,7 +556,8 @@ GitLab-Gruppe samt Untergruppen per HTTPS und spult vorhandene Clones per
 Fast-Forward vor. Die Anmeldung läuft über `glab auth git-credential`:
 
 ```bash
-glab-sync [-d DIR] [GROUP]
+glab-sync [GROUP]
+glab-sync -d DIR GROUP
 ```
 
 - Geklont oder aktualisiert werden nur Projekte der Gruppe selbst und ihrer
@@ -682,7 +648,7 @@ qwen-meeting -- -aufnahme-mit-bindestrich.m4a
 
 Die Spracherkennung erhält immer den absoluten Pfad; Dateinamen, die mit `-`
 beginnen, gehören hinter `--`. Der Ausgabeordner öffnet sich standardmäßig im
-Finder. Das Transkript wird nicht ins Terminal geschrieben und nur mit
+Finder; `--no-open` unterdrückt das. Das Transkript wird nicht ins Terminal geschrieben und nur mit
 `--copy` in die Zwischenablage kopiert. Neue Verzeichnisse erhalten Modus
 `0700`, neue Dateien `0600`. Vorhandene unsichere Verzeichnisse werden mit
 einem Hinweis abgelehnt und nicht automatisch umgestellt. Das verwaltete
@@ -861,7 +827,7 @@ Versionsupdates für das Repository nicht deaktiviert sind.
   auf, sondern transkribiert vorhandene Aufnahmen nach
   `~/Documents/Muesli-Transcripts` neu.
 - WireGuard bleibt als App-Store-App deklariert.
-- Die SSH-Reconciliation
+- Die SSH-Reconciliation (nur macOS)
   ([`config/ssh/reconcile-ssh-config.awk`](config/ssh/reconcile-ssh-config.awk))
   behält dynamische Coder-Blöcke unverändert und verwaltet nur den stabilen
   Include-Teil. Der verwaltete Include bleibt stehen, wenn er vor der ersten
