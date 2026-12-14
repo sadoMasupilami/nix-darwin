@@ -45,6 +45,34 @@ in
           }
         ];
       };
+
+      # The same model on this Mac through `qwen4 start` (modules/local-llm.nix;
+      # macOS only, the provider just fails to connect elsewhere). llama.cpp's
+      # Qwen4 template takes reasoning_effort none, low, high and xhigh and
+      # rejects medium and max with a 400, so pi does not offer them.
+      providers.local = {
+        baseUrl = "http://127.0.0.1:8099/v1";
+        api = "openai-completions";
+        apiKey = "llama.cpp";
+        models = [
+          {
+            id = "qwen4";
+            name = "Qwen4 35B-A3B (lokal, llama.cpp)";
+            reasoning = true;
+            thinkingLevelMap = {
+              off = "none";
+              minimal = null;
+              medium = null;
+            };
+            input = [
+              "text"
+              "image"
+            ];
+            contextWindow = 131072;
+            maxTokens = 32768;
+          }
+        ];
+      };
     };
 
     # pi writes settings.json itself (/model, /settings), so it stays mutable.

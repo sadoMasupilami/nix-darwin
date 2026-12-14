@@ -1,0 +1,369 @@
+#!/usr/bin/env bash
+# qwen4: run Qwen4-35B-A3B locally with llama.cpp (Metal) on this Mac.
+#
+#   qwen4 pull [iq4|q4|all]       download the pinned weights (default iq4)
+#   qwen4 start [iq4|q4] [-c N]   start the server in the background
+#   qwen4 stop                    stop it
+#   qwen4 restart [iq4|q4]        stop, then start
+#   qwen4 status                 running?, quantization, memory, endpoint
+#   qwen4 logs [-f]              server log
+#   qwen4 open                   open the built-in chat in the browser
+#   qwen4 list                   downloaded quantizations
+#
+# The server speaks the OpenAI API at http://127.0.0.1:$QWEN4_PORT/v1 with the
+# model name "qwen4". The wrapper in ~/.bin sets QWEN4_LLAMA_SERVER and
+# QWEN4_ARIA2C to Nix store paths. Tuning and measurements: README, "Lokales
+# Qwen4".
+set -euo pipefail
+
+# Unsloth's GGUF repository, pinned. Every quantization is two files; the
+# second one only holds the n-gram table (engram), which is the same IQ4_NL
+# table for every quantization up to UD-Q4_K_XL. It is downloaded once and
+# passed with --ple, so the quantizations' own second files are never fetched.
+REPO=unsloth/Qwen4-35B-A3B-GGUF
+REVISION=3260a77d6f04ad2a5b227b1915b6a1d148140fad
+BASE_URL="https://huggingface.co/$REPO/resolve/$REVISION"
+
+# key|file in the repository|size in bytes|SHA-256
+# iq4 is the default: 4-bit at about 19 GiB in memory with 128K context, which
+# leaves this 36 GB Mac room for its other apps. q4 (UD-Q4_K_XL) needs about
+# 4 GiB more; at 128K with the usual apps open the Mac swapped and wrote at
+# 3 tok/s, so it starts at 32K and only makes sense with little else open.
+# UD-Q3_K_XL was measured as well and dropped: it saves only about 1 GiB
+# against iq4 at the same speed.
+QUANTS='
+q4|UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf|24719106144|df7f699db92f4950ec820c89925eb40d912ea6a4c3f0388610b37ffe8a9421e6
+iq4|UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf|20516282464|9ac1d6d207656af457571f7acd06896f0af1a71c40cd14ea1c99d2c1d2bd1832
+'
+ENGRAM='UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf|engram-IQ4_NL.gguf|11520258240|419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4'
+MMPROJ='mmproj-F16.gguf|mmproj-F16.gguf|899283200|3805de49141d2695d7d399ec67766b9f9d9b5f7b00050c1f3e78b3793be77ac6'
+
+DATA_DIR=${QWEN4_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/qwen4}
+STATE_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/qwen4
+PID_FILE=$STATE_DIR/server.pid
+QUANT_FILE=$STATE_DIR/quant
+LOG_FILE=$STATE_DIR/server.log
+
+HOST=127.0.0.1
+PORT=${QWEN4_PORT:-8099}
+DEFAULT_QUANT=${QWEN4_QUANT:-iq4}
+LLAMA_SERVER=${QWEN4_LLAMA_SERVER:-llama-server}
+ARIA2C=${QWEN4_ARIA2C:-aria2c}
+
+die() {
+  echo "qwen4: $*" >&2
+  exit 1
+}
+
+usage() {
+  cat <<EOF
+qwen4: Qwen4-35B-A3B lokal mit llama.cpp (Metal)
+
+  qwen4 pull [iq4|q4|all]       Gewichte laden (Standard: iq4)
+  qwen4 start [iq4|q4] [-c N]   Server im Hintergrund starten (Kontext N Token)
+  qwen4 stop                    Server beenden, Speicher freigeben
+  qwen4 restart [iq4|q4]        beenden und neu starten
+  qwen4 status                  läuft er?, Quantisierung, Speicher
+  qwen4 logs [-f]               Server-Log
+  qwen4 open                    Chat im Browser öffnen
+  qwen4 list                    heruntergeladene Quantisierungen
+
+iq4 = UD-IQ4_XS, Standard: ~19 GB RAM, 128K Kontext, ~70-84 tok/s.
+q4  = UD-Q4_K_XL: etwas genauer, ~4 GB mehr RAM, 32K Kontext; nur sinnvoll,
+      wenn wenig anderes offen ist, sonst lagert macOS aus.
+API: http://$HOST:$PORT/v1, Modellname "qwen4".
+EOF
+}
+
+# Prints "file|size|sha" for a quantization key, or fails.
+quant_entry() {
+  local line key rest
+  while IFS= read -r line; do
+    [[ -n $line ]] || continue
+    key=${line%%|*}
+    rest=${line#*|}
+    if [[ $key == "$1" ]]; then
+      printf '%s\n' "$rest"
+      return 0
+    fi
+  done <<<"$QUANTS"
+  return 1
+}
+
+quant_keys() {
+  local line
+  while IFS= read -r line; do
+    [[ -n $line ]] && printf '%s\n' "${line%%|*}"
+  done <<<"$QUANTS"
+}
+
+check_quant() {
+  quant_entry "$1" >/dev/null || die "unbekannte Quantisierung '$1' (möglich: $(quant_keys | paste -sd ' ' -))"
+}
+
+# Local path of a quantization's first file.
+quant_path() {
+  local entry
+  entry=$(quant_entry "$1")
+  printf '%s/%s\n' "$DATA_DIR" "${entry%%|*}"
+}
+
+# A file counts as present when it has the expected size and a marker from a
+# completed checksum run; hashing 25 GB on every start would take a minute.
+is_complete() {
+  local file=$1 size=$2 sha=$3
+  [[ -f $file && -f $file.sha256 ]] || return 1
+  [[ $(stat -f %z "$file") == "$size" ]] || return 1
+  [[ $(<"$file.sha256") == "$sha" ]]
+}
+
+# fetch <repository path> <local path relative to DATA_DIR> <size> <sha256>
+fetch() {
+  local remote=$1 local_rel=$2 size=$3 sha=$4
+  local file=$DATA_DIR/$local_rel
+  if is_complete "$file" "$size" "$sha"; then
+    echo "  vorhanden  $local_rel"
+    return 0
+  fi
+  echo "  lade       $local_rel ($((size / 1000000000)) GB)"
+  mkdir -p "$(dirname "$file")"
+  rm -f "$file.sha256"
+  # 16 connections: a single connection to the Hugging Face CDN tops out at
+  # about 8 MB/s here. aria2c verifies the SHA-256 after the download and
+  # resumes an interrupted one (-c).
+  "$ARIA2C" -c -x 16 -s 16 -k 8M --file-allocation=none \
+    --auto-file-renaming=false --allow-overwrite=true \
+    --console-log-level=warn --summary-interval=0 --download-result=hide \
+    --checksum="sha-256=$sha" -d "$DATA_DIR" -o "$local_rel" \
+    "$BASE_URL/$remote?download=true" ||
+    die "Download von $local_rel fehlgeschlagen; 'qwen4 pull' setzt ihn fort"
+  [[ $(stat -f %z "$file") == "$size" ]] || die "$local_rel hat die falsche Größe"
+  printf '%s\n' "$sha" >"$file.sha256"
+}
+
+fetch_entry() {
+  local remote local_rel size sha
+  IFS='|' read -r remote local_rel size sha <<<"$1"
+  fetch "$remote" "$local_rel" "$size" "$sha"
+}
+
+cmd_pull() {
+  local want=${1:-$DEFAULT_QUANT} key file size sha
+  local -a keys
+  if [[ $want == all ]]; then
+    mapfile -t keys < <(quant_keys)
+  else
+    check_quant "$want"
+    keys=("$want")
+  fi
+  echo "Qwen4-35B-A3B von $REPO@${REVISION:0:8} nach $DATA_DIR"
+  fetch_entry "$ENGRAM"
+  fetch_entry "$MMPROJ"
+  for key in "${keys[@]}"; do
+    IFS='|' read -r file size sha <<<"$(quant_entry "$key")"
+    fetch "$file" "$file" "$size" "$sha"
+  done
+  echo "Fertig. Start mit: qwen4 start ${keys[0]}"
+}
+
+running_pid() {
+  local pid
+  [[ -f $PID_FILE ]] || return 1
+  pid=$(<"$PID_FILE")
+  [[ $pid =~ ^[0-9]+$ ]] || return 1
+  # The PID must still belong to our server, not to a process that reused it.
+  ps -p "$pid" -o command= 2>/dev/null | grep -q -- "--port $PORT" || return 1
+  printf '%s\n' "$pid"
+}
+
+server_args() {
+  local quant=$1 ctx=$2
+  local -a args=(
+    --model "$(quant_path "$quant")"
+    --ple "$DATA_DIR/engram-IQ4_NL.gguf"
+    --alias qwen4
+    --host "$HOST" --port "$PORT"
+    # Everything on the GPU except the n-gram table: it stays in the file
+    # and only the rows a token needs are read from the SSD (16 per token).
+    # mlock pins the rest in RAM. Without it macOS evicts the mapped expert
+    # weights whenever other apps need memory, and the GPU waits on page
+    # faults (37 instead of 63 tok/s, GPU at 17 %). The lazily read table is
+    # not locked.
+    --n-gpu-layers 999
+    --override-tensor per_layer_token_embd=CPU
+    --load-mode mmap+mlock --lazy-mode on
+    --flash-attn on --jinja
+    --ctx-size "$ctx" --parallel 1
+    --batch-size 2048 --ubatch-size "${QWEN4_UBATCH:-1024}"
+    # Built-in MTP head as the drafter: one token is fastest here, deeper
+    # drafts are slower than none (README, "Lokales Qwen4").
+    --spec-type draft-mtp --spec-draft-n-max "${QWEN4_DRAFT:-1}"
+    # Output limit per answer, thinking included, as on the NAS alias.
+    --n-predict 32768
+    # Qwen's defaults for thinking mode, as in the NAS alias.
+    --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0 --presence-penalty 0
+  )
+  if [[ ${QWEN4_VISION:-1} != 0 && -f $DATA_DIR/mmproj-F16.gguf ]]; then
+    args+=(--mmproj "$DATA_DIR/mmproj-F16.gguf")
+  fi
+  printf '%s\n' "${args[@]}"
+}
+
+cmd_start() {
+  local quant=$DEFAULT_QUANT ctx=${QWEN4_CTX:-} pid code engram
+  while (($#)); do
+    case $1 in
+      -c | --ctx)
+        [[ ${2:-} =~ ^[0-9]+$ ]] || die "--ctx braucht eine Zahl"
+        ctx=$2
+        shift 2
+        ;;
+      -*) die "unbekannte Option $1" ;;
+      *)
+        quant=$1
+        shift
+        ;;
+    esac
+  done
+  check_quant "$quant"
+  if [[ -z $ctx ]]; then
+    if [[ $quant == q4 ]]; then ctx=32768; else ctx=131072; fi
+  fi
+
+  if pid=$(running_pid); then
+    if [[ $(<"$QUANT_FILE") == "$quant" ]]; then
+      echo "qwen4 ($quant) läuft schon (PID $pid) auf http://$HOST:$PORT"
+      return 0
+    fi
+    echo "Wechsle von $(<"$QUANT_FILE") auf $quant"
+    cmd_stop
+  fi
+
+  local file size sha
+  IFS='|' read -r file size sha <<<"$(quant_entry "$quant")"
+  is_complete "$DATA_DIR/$file" "$size" "$sha" ||
+    die "$quant ist nicht heruntergeladen: qwen4 pull $quant"
+  IFS='|' read -r _ engram size sha <<<"$ENGRAM"
+  is_complete "$DATA_DIR/$engram" "$size" "$sha" ||
+    die "die n-gram-Tabelle fehlt: qwen4 pull $quant"
+
+  if lsof -nP -iTCP@"$HOST:$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
+    die "Port $PORT ist belegt (anderer Port: QWEN4_PORT=...)"
+  fi
+
+  if [[ $quant == q4 ]]; then
+    echo "Hinweis: q4 hält ~24 GB fest im RAM; große Apps vorher schließen, sonst lagert macOS aus."
+  fi
+  if pgrep -x llama-server >/dev/null; then
+    echo "Hinweis: ein anderer llama-server läuft schon und teilt sich den Speicher:"
+    pgrep -lf 'bin/llama-server' | cut -c1-160 | sed 's/^/  /' | head -3
+  fi
+
+  mkdir -p "$STATE_DIR"
+  local -a args
+  mapfile -t args < <(server_args "$quant" "$ctx")
+  {
+    echo
+    echo "=== $(date '+%F %T') start $quant ctx $ctx"
+  } >>"$LOG_FILE"
+  nohup "$LLAMA_SERVER" "${args[@]}" >>"$LOG_FILE" 2>&1 </dev/null &
+  pid=$!
+  disown "$pid" 2>/dev/null || true
+  printf '%s\n' "$pid" >"$PID_FILE"
+  printf '%s\n' "$quant" >"$QUANT_FILE"
+
+  printf 'Starte qwen4 (%s, Kontext %s) ' "$quant" "$ctx"
+  local waited=0
+  while ((waited < 300)); do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      echo
+      tail -n 25 "$LOG_FILE" >&2
+      rm -f "$PID_FILE"
+      die "der Server hat sich beim Laden beendet (Log: $LOG_FILE)"
+    fi
+    code=$(curl -s -o /dev/null -w '%{http_code}' "http://$HOST:$PORT/health" || true)
+    if [[ $code == 200 ]]; then
+      echo " bereit nach ${waited}s"
+      echo "  Chat:   http://$HOST:$PORT"
+      echo "  API:    http://$HOST:$PORT/v1 (Modell \"qwen4\")"
+      echo "  Stopp:  qwen4 stop"
+      return 0
+    fi
+    printf '.'
+    sleep 2
+    waited=$((waited + 2))
+  done
+  echo
+  die "nach 300 s nicht bereit; qwen4 logs zeigt, woran es hängt"
+}
+
+cmd_stop() {
+  local pid i
+  if ! pid=$(running_pid); then
+    rm -f "$PID_FILE"
+    echo "qwen4 läuft nicht"
+    return 0
+  fi
+  kill "$pid"
+  for ((i = 0; i < 40; i++)); do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.5
+  done
+  if kill -0 "$pid" 2>/dev/null; then
+    kill -9 "$pid"
+  fi
+  rm -f "$PID_FILE"
+  echo "qwen4 gestoppt (PID $pid), Speicher ist wieder frei"
+}
+
+cmd_status() {
+  local pid quant ram
+  if ! pid=$(running_pid); then
+    echo "qwen4 läuft nicht"
+    return 3
+  fi
+  quant=$(<"$QUANT_FILE")
+  # The pinned weights are mapped, so footprint and RSS do not count them.
+  if [[ $quant == q4 ]]; then ram="~24 GB"; else ram="~19 GB"; fi
+  echo "qwen4 läuft: PID $pid, Quantisierung $quant"
+  echo "  Speicher:  $ram fest im RAM (Modell und Kontext)"
+  echo "  Chat:      http://$HOST:$PORT"
+  echo "  API:       http://$HOST:$PORT/v1 (Modell \"qwen4\")"
+  if [[ $(curl -s -o /dev/null -w '%{http_code}' "http://$HOST:$PORT/health" || true) != 200 ]]; then
+    echo "  (lädt noch oder antwortet nicht; qwen4 logs)"
+  fi
+}
+
+cmd_list() {
+  local key file size sha mark
+  for key in $(quant_keys); do
+    IFS='|' read -r file size sha <<<"$(quant_entry "$key")"
+    if is_complete "$DATA_DIR/$file" "$size" "$sha"; then mark=vorhanden; else mark=fehlt; fi
+    printf '  %-3s %-12s %5s GB  %s\n' "$key" "${file%%/*}" "$((size / 1000000000))" "$mark"
+  done
+  echo "  dazu n-gram-Tabelle 11.5 GB und Bild-Encoder 0.9 GB, gemeinsam"
+}
+
+cmd=${1:-help}
+(($#)) && shift
+case $cmd in
+  pull) cmd_pull "$@" ;;
+  start) cmd_start "$@" ;;
+  stop) cmd_stop ;;
+  restart)
+    cmd_stop
+    cmd_start "$@"
+    ;;
+  status) cmd_status ;;
+  logs)
+    [[ -f $LOG_FILE ]] || die "noch kein Log"
+    if [[ ${1:-} == -f ]]; then tail -n 50 -f "$LOG_FILE"; else tail -n 50 "$LOG_FILE"; fi
+    ;;
+  open) open "http://$HOST:$PORT" ;;
+  list) cmd_list ;;
+  help | -h | --help) usage ;;
+  *)
+    usage >&2
+    exit 2
+    ;;
+esac

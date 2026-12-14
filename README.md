@@ -9,7 +9,8 @@ Flake für:
 - Linux mit Home Manager,
 - Homebrew einschließlich aller Tap-Quellen,
 - Shell, Git und Kommandozeilenwerkzeuge auf beiden Plattformen,
-- lokale Qwen-Transkription, den Launcher Vicinae und den Teams-Aufruf.
+- lokale Qwen-Transkription, ein lokales Qwen4-Sprachmodell, den Launcher
+  Vicinae und den Teams-Aufruf.
 
 Benutzername, Plattformen, Home-Verzeichnisse, Hostname, Checkout-Pfade und
 State-Versionen stehen ausschließlich in
@@ -654,6 +655,81 @@ Finder; `--no-open` unterdrückt das. Das Transkript wird nicht ins Terminal ges
 einem Hinweis abgelehnt und nicht automatisch umgestellt. Das verwaltete
 Vokabular liegt in
 [`config/qwen-meeting/context.txt`](config/qwen-meeting/context.txt).
+
+## Lokales Qwen4
+
+[`modules/local-llm.nix`](modules/local-llm.nix) installiert llama.cpp aus
+nixpkgs (Metal) und den Befehl `qwen4`
+([`config/local-llm/qwen4`](config/local-llm/qwen4)). Er betreibt
+Qwen4-35B-A3B, Stand Dezember 2026 das einzige offene Qwen4-Modell (MoE,
+35B Parameter, etwa 3B aktiv je Token, Bild-Eingabe, Denkstufen), auf diesem
+MacBook Pro (M4 Max, 36 GB). Das NAS betreibt dasselbe Modell über Ollama;
+pi kennt beide (`nas` als Standard, `local` für diesen Mac).
+
+```bash
+qwen4 pull            # einmalig: IQ4_XS, n-gram-Tabelle, Bild-Encoder (~33 GB)
+qwen4 start           # Server im Hintergrund, bereit nach 5–45 s
+qwen4 status
+qwen4 open            # eingebauter Chat im Browser
+qwen4 stop            # beenden, Speicher ist sofort wieder frei
+qwen4 start q4        # die größere Quantisierung (vorher: qwen4 pull q4)
+```
+
+Der Server hört nur auf `127.0.0.1:8099` (OpenAI-API unter `/v1`, Modellname
+`qwen4`, ohne API-Schlüssel). Die Gewichte stammen aus
+`unsloth/Qwen4-35B-A3B-GGUF` in der festen Revision `3260a77d`; `qwen4 pull`
+prüft jede Datei per SHA-256 und lädt mit 16 Verbindungen (eine einzelne
+schafft nur etwa 8 MB/s). Sie liegen außerhalb des Nix Stores in
+`~/.local/share/qwen4`, Log und PID in `~/.local/state/qwen4`.
+`QWEN4_PORT`, `QWEN4_QUANT`, `QWEN4_CTX`, `QWEN4_DRAFT`, `QWEN4_UBATCH` und
+`QWEN4_VISION=0` überschreiben die Voreinstellungen.
+
+### Quantisierungen
+
+Jede Quantisierung besteht aus den eigentlichen Gewichten und der
+n-gram-Tabelle (Engram, 20,5 Milliarden Werte). Die Tabelle ist für alle
+Quantisierungen bis UD-Q4_K_XL dieselbe IQ4_NL-Datei (11,5 GB); `qwen4` lädt
+sie einmal und übergibt sie mit `--ple`. Sie bleibt auf der SSD: llama.cpp
+liest je Token nur die 16 benötigten Zeilen (`--lazy-mode on`).
+
+| | Datei | Fest im RAM | Kontext | Schreiben | Langer Prompt (27,8K) |
+| --- | --- | --- | --- | --- | --- |
+| `iq4` (Standard) | UD-IQ4_XS, 20,5 GB | ~19 GiB | 128K | 66–84 tok/s | 752 tok/s (36 s) |
+| `q4` | UD-Q4_K_XL, 24,7 GB | ~23 GiB | 32K | 68–79 tok/s | – |
+| UD-Q3_K_XL (verworfen) | 19,4 GB | ~18 GiB | 128K | 65–84 tok/s | 689 tok/s (40 s) |
+
+Gemessen am 14.12.2026 mit drei deutschen Prompts (Denken aus, bis 1024 Token,
+Seed 42) nach einem Aufwärmlauf, mit den üblichen Apps offen. `q4` bei 128K
+ließ macOS auslagern (Swap bis 12 GB, 3 tok/s); bei 32K läuft es, lässt aber
+nur 8–13 % des Speichers frei. Q3 spart gegenüber IQ4_XS nur etwa 1 GiB bei
+gleicher Geschwindigkeit und wurde wieder gelöscht.
+
+### Laufzeit-Einstellungen
+
+- Alle Schichten auf der GPU, nur die n-gram-Tabelle auf der CPU
+  (`-ot per_layer_token_embd=CPU`).
+- `--load-mode mmap+mlock`: ohne mlock verdrängt macOS die gemappten
+  Experten-Gewichte, sobald andere Apps Speicher brauchen; die GPU wartet dann
+  auf Seitenfehler (37 statt 63 tok/s, GPU zu 17 % ausgelastet). Die lazy
+  gelesene Tabelle wird nicht gesperrt. Dafür ist der Speicher fest belegt,
+  bis `qwen4 stop` ihn freigibt.
+- Ein MTP-Entwurfstoken (`--spec-type draft-mtp --spec-draft-n-max 1`): Q3
+  mit mlock schrieb ohne Entwurf 60–66, mit 1 Token 69–84, mit 2 Token 50–62
+  und mit 3 Token 41–67 tok/s. Wie auf dem NAS lohnt nur das erste Token.
+- 128K Kontext: die hybride Attention hält den KV-Cache klein, 128K kosten
+  gegenüber 64K etwa 1 GiB. Der Q4-Standard ist 32K.
+- `--ubatch-size 1024`: Q3 las den langen Prompt mit 689 tok/s gegen 629 (512)
+  und 582 (2048).
+- Sampling wie der NAS-Alias (Qwens Werte für den Denkmodus: Temperatur 1,0,
+  top-p 0,95, top-k 20), Ausgabegrenze 32768 Token inklusive Denken.
+- Denkstufen über `reasoning_effort`: `none`, `low`, `high` (Standard) und
+  `xhigh`. `medium` und `max` lehnt die Chat-Vorlage mit 400 ab, deshalb
+  bietet pi sie für `local` nicht an.
+- Der Bild-Encoder (`mmproj-F16.gguf`, 0,9 GB) ist geladen; `QWEN4_VISION=0`
+  spart ihn.
+
+Läuft ein anderer `llama-server` (etwa der von Ortenzya), weist `qwen4 start`
+darauf hin, weil sich beide den Speicher teilen.
 
 ## Raycast, Vicinae, SuperCmd und Teams
 
