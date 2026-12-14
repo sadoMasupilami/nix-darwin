@@ -30,7 +30,7 @@
     # current homebrew-core (`resource "…", :test`, e.g. in ollama). Bump this
     # tag when a tap update needs a newer Homebrew.
     brew-src = {
-      url = "github:Homebrew/brew/7.0.11";
+      url = "github:Homebrew/brew/7.0.21";
       flake = false;
     };
     nix-homebrew = {

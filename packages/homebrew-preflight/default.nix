@@ -64,10 +64,10 @@ runCommandLocal "homebrew-preflight"
         'return CoreTap.instance if !Homebrew::EnvConfig.no_install_from_api? && ["Homebrew", "Linuxbrew"].include?(user) && ["core", "homebrew"].include?(repository)' \
       --replace-fail \
         'return CoreCaskTap.instance if user == "Homebrew" && repository == "cask"' \
-        'return CoreCaskTap.instance if !Homebrew::EnvConfig.no_install_from_api? && user == "Homebrew" && repository == "cask"' \
-      --replace-fail \
-        '.map { from_path(it) }' \
-        '.filter_map { from_path(it) }'
+        'return CoreCaskTap.instance if !Homebrew::EnvConfig.no_install_from_api? && user == "Homebrew" && repository == "cask"'
+    # Tap.installed skips paths from_path rejects since Homebrew 7.0.19; this
+    # package patched that in before.
+    grep -qF '.filter_map { from_path(it) }' "$preflight_brew/tap.rb"
 
     cp "$prefix_wrapper" "$out/libexec/brew"
     chmod u+w "$out/libexec/brew"
