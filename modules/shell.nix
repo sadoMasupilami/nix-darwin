@@ -110,7 +110,9 @@ in
           bindkey '^[[1;5C' forward-word
 
           autoload -U bashcompinit && bashcompinit
-          complete -o nospace -C ${pkgs.terraform}/bin/terraform terraform
+          # terraform comes from Homebrew on macOS and from Nix on Linux, so
+          # complete through PATH.
+          complete -o nospace -C terraform terraform
         ''
       ];
       shellAliases = {

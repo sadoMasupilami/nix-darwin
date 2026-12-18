@@ -26,7 +26,6 @@ in
       kubernetes-helm
       wget
       tilt
-      terraform
       terragrunt
       pre-commit
       # On macOS, Rancher Desktop provides the daemon and links the compose and
@@ -54,7 +53,11 @@ in
       ripgrep
     ]
     ++ lib.optionals isDarwin [ inetutilsTelnet ]
+    # On macOS, Homebrew installs HashiCorp's prebuilt terraform
+    # (modules/homebrew.nix); nixpkgs only builds this unfree package from
+    # source.
     ++ lib.optionals (!isDarwin) [
+      terraform
       inetutils
       unixtools.ifconfig
       unixtools.netstat

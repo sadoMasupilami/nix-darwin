@@ -53,6 +53,13 @@
       url = "github:silverstein/homebrew-tap";
       flake = false;
     };
+    # HashiCorp's official, prebuilt Terraform. nixpkgs builds Terraform
+    # from source because its BSL license makes it unfree, and no public
+    # binary cache serves unfree packages.
+    homebrew-hashicorp-tap = {
+      url = "github:hashicorp/homebrew-tap";
+      flake = false;
+    };
   };
 
   outputs =
@@ -81,7 +88,10 @@
 
       forAllSystems = lib.genAttrs supportedSystems;
 
-      overlay = import ./overlays/kcat.nix;
+      overlay = lib.composeManyExtensions [
+        (import ./overlays/kcat.nix)
+        (import ./overlays/pre-commit.nix)
+      ];
 
       # One package set per system, shared by nix-darwin, Home Manager,
       # packages and checks. An attrset, not a function: Nix does not cache
