@@ -218,6 +218,22 @@
         "type": "github"
       }
     },
+    "homebrew-hashicorp-tap": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796299551,
+        "narHash": "sha256-cOyfkuR1B65mmnSMOlPOkqTcHZHgHkm3itDOcG+uqK4=",
+        "owner": "hashicorp",
+        "repo": "homebrew-tap",
+        "rev": "2ff7b5689710d69253c25f3a8d81abf68e37ec7f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "hashicorp",
+        "repo": "homebrew-tap",
+        "type": "github"
+      }
+    },
     "homebrew-silverstein-tap": {
       "flake": false,
       "locked": {
@@ -400,6 +416,7 @@
         "home-manager": "home-manager",
         "homebrew-cask": "homebrew-cask",
         "homebrew-core": "homebrew-core",
+        "homebrew-hashicorp-tap": "homebrew-hashicorp-tap",
         "homebrew-silverstein-tap": "homebrew-silverstein-tap",
         "nix-darwin": "nix-darwin",
         "nix-homebrew": "nix-homebrew",

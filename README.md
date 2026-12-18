@@ -80,7 +80,7 @@ Migration ist nicht automatisiert:
    eindeutig datierten Backup-Pfad verschieben.
 3. Den Preflight erneut ausführen.
 4. Den ersten gepinnten Apply ausführen.
-5. Homebrew und alle drei Taps verifizieren; das Backup erst danach und nur mit
+5. Homebrew und alle Taps verifizieren; das Backup erst danach und nur mit
    separater Zustimmung entfernen.
 
 Beispiel für Schritt 2, bewusst **nicht automatisch ausgeführt**:
@@ -137,11 +137,12 @@ nix-config-apply [--gc] [--accept-zap HASH]
 - `nix-config-update all` aktualisiert alle Root-Flake-Inputs und führt danach
   den Preflight aus.
 - `nix-config-update homebrew` aktualisiert `nix-homebrew` und alle
-  `homebrew-*`-Inputs aus `flake.lock` (derzeit Core, Cask sowie der
-  Silverstein-Tap) als gemeinsame Gruppe und führt danach den Preflight aus.
+  `homebrew-*`-Inputs aus `flake.lock` (derzeit Core, Cask sowie die Taps von
+  HashiCorp und Silverstein) als gemeinsame Gruppe und führt danach den Preflight aus.
   Ein neuer Tap-Input mit diesem Präfix gehört automatisch zur Gruppe.
 - Ändert ein Update einen Drittanbieter-Tap (jeden `homebrew-*`-Input, der
-  nicht Homebrew selbst gehört, derzeit `silverstein/homebrew-tap`), zeigt
+  nicht Homebrew selbst gehört, derzeit `hashicorp/homebrew-tap` und
+  `silverstein/homebrew-tap`), zeigt
   `nix-config-update` alte und neue Revision
   samt GitHub-Compare-Link und fragt `Continue with the preflight? [y/N]`, bevor
   Code aus dem Tap läuft. Ein Nein oder ein nicht interaktiver Lauf endet mit

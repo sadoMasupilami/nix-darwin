@@ -53,12 +53,14 @@ in
     mutableTaps = false;
 
     trust.taps = [
+      "hashicorp/tap"
       "silverstein/tap"
     ];
 
     taps = {
       "homebrew/homebrew-core" = inputs.homebrew-core;
       "homebrew/homebrew-cask" = inputs.homebrew-cask;
+      "hashicorp/homebrew-tap" = inputs.homebrew-hashicorp-tap;
       "silverstein/homebrew-tap" = inputs.homebrew-silverstein-tap;
     };
   };
@@ -84,6 +86,10 @@ in
       { name = "homebrew/core"; }
       { name = "homebrew/cask"; }
       {
+        name = "hashicorp/tap";
+        trusted = true;
+      }
+      {
         name = "silverstein/tap";
         trusted = true;
       }
@@ -99,6 +105,9 @@ in
       # core alias' source on every upgrade.
       "azure-dev"
       "ca-certificates"
+      # HashiCorp's prebuilt binary. nixpkgs' terraform is unfree and so
+      # would be compiled locally; modules/packages.nix keeps it on Linux.
+      "hashicorp/tap/terraform"
       "lz4"
       "mlx"
       "mlx-c"
