@@ -9,7 +9,8 @@ Flake für:
 - Linux mit Home Manager,
 - Homebrew einschließlich aller Tap-Quellen,
 - Shell, Git und Kommandozeilenwerkzeuge auf beiden Plattformen,
-- lokale Qwen-Transkription, den Launcher Vicinae und den Teams-Aufruf.
+- lokale Qwen-Transkription, den Launcher Vicinae und den Teams-Aufruf,
+- Claude Code (Anweisungen, Mods, `fs-claude`) und den Coding-Agenten pi.
 
 Benutzername, Plattformen, Home-Verzeichnisse, Hostname, Checkout-Pfade und
 State-Versionen stehen ausschließlich in
@@ -19,6 +20,50 @@ Maschine: für einen bestehenden Host nie erhöhen, ein neuer Host erhält das
 dann aktuelle Release. Die Konfiguration ist in kleine Dateien unter
 [`modules/`](modules/) aufgeteilt; [`home.nix`](home.nix) ist der gemeinsame
 Home-Manager-Einstieg für macOS und Linux.
+
+## Aufbau des Repositories
+
+```text
+flake.nix              Inputs, Paketsatz mit Overlays, alle Flake-Ausgaben und Checks
+flake.lock             einziges Lockfile, auch für Homebrew und alle Taps
+machine-config.nix     Benutzer, Hostname, Pfade und State-Versionen je Plattform
+darwin.nix             nix-darwin-Einstieg (System, Homebrew, Nix, GC, Zertifikate)
+home.nix               Home-Manager-Einstieg für macOS und Linux
+modules/               je ein Thema pro Datei, siehe unten
+overlays/              Paketkorrekturen für nixpkgs (overlays.default)
+packages/              eigene Pakete: homebrew-preflight, qwen-meeting-runtime
+config/                Skripte und Dateien, die die Module installieren
+tests/                 Shell- und Python-Tests, laufen in den Flake-Checks
+.github/               CI-Workflows, Dependabot und der Shell-Lint-Hook
+.pre-commit-config.yaml  Lint- und Commit-Message-Hooks
+```
+
+Wo ein Modul eingebunden wird:
+
+| Eingebunden von | Module |
+| --- | --- |
+| [`darwin.nix`](darwin.nix) (nur macOS, System) | `system`, `nix-settings`, `nix-gc`, `macos-defaults`, `homebrew`, `certificates` |
+| [`home.nix`](home.nix) (macOS und Linux, Benutzer) | `claude`, `claude-mods`, `glab-sync`, `nix-config-helpers`, `nix-index`, `packages`, `pi`, `shell`, `ssh` |
+| [`flake.nix`](flake.nix), nur macOS-Benutzer | `local-private-tools`, `vicinae` |
+| [`flake.nix`](flake.nix), nur Linux-Benutzer | `home-manager-base`, `linux-gc` |
+
+Ein neues Werkzeug für beide Plattformen kommt nach
+[`modules/packages.nix`](modules/packages.nix), eine Mac-App als Cask nach
+[`modules/homebrew.nix`](modules/homebrew.nix). Ein neues Modul muss in einer
+der Dateien oben importiert und, wie jede neue Datei, vor dem Preflight mit
+`git add` getrackt werden.
+
+Die wichtigsten Befehle im Überblick (Details in den Abschnitten unten):
+
+| Zweck | Befehl |
+| --- | --- |
+| Änderungen prüfen, ohne etwas zu aktivieren | `nix-config-preflight` |
+| Geprüften Stand aktivieren | `nix-config-apply` |
+| Inputs aktualisieren und prüfen | `nix-config-update [all\|homebrew]` |
+| Alle Systeme nur auswerten | `nix flake check --all-systems --no-build` |
+| Alle Checks des eigenen Systems bauen | `nix flake check -L --keep-going` |
+| Nix-Dateien formatieren | `nix fmt` |
+| Werkzeuge für Tests und Hooks | `nix develop` |
 
 ## macOS: Ersteinrichtung
 
@@ -456,7 +501,13 @@ formatter.<system>
 overlays.default
 ```
 
-`overlays.default` ([`overlays/kcat.nix`](overlays/kcat.nix)) repariert
+`overlays.default` bündelt zwei Overlays.
+[`overlays/pre-commit.nix`](overlays/pre-commit.nix) schaltet nur auf macOS die
+Testsuite von pre-commit ab: Sie braucht das aus dem Quellcode gebaute .NET-8-SDK,
+das cache.nixos.org für aarch64-darwin nicht ausliefert, sodass sonst jedes
+nixpkgs-Update .NET lokal kompilieren würde. Das Overlay kann entfallen, sobald
+`nix build --dry-run nixpkgs#pre-commit` auf dem Mac pre-commit lädt statt
+dotnet-sdk zu bauen. [`overlays/kcat.nix`](overlays/kcat.nix) repariert
 den Build von kcat: libserdes gegen fmt 12 auf macOS und Linux; mit GCC 16 nur
 auf Linux zusätzlich avro-cpp (neue Warnungen, die avro-cpp per `-Werror` zu
 Fehlern macht; das `-Werror` wird entfernt) und libserdes' mitgeliefertes
@@ -532,6 +583,11 @@ git config --show-origin --get user.email
   indexiert nichts mehr; die Datenbank wandert mit `flake.lock` und wird mit
   `nix flake update nix-index-database` oder `nix-config-update all`
   aktualisiert.
+- Terraform kommt auf macOS als HashiCorps fertiges Binary aus dem Tap
+  `hashicorp/tap` (Homebrew, [`modules/homebrew.nix`](modules/homebrew.nix)),
+  weil nixpkgs das unfreie Paket nur aus dem Quellcode baut. Linux behält
+  terraform aus nixpkgs. Die zsh-Vervollständigung und der Alias `t` gelten auf
+  beiden Plattformen.
 - kubeswitch heißt weiterhin `switch` und hat Tab-Vervollständigung; die
   Shell-Funktion entsteht beim Build statt bei jedem Shell-Start. kubectx und
   kubens sind entfernt: `switch` wechselt den Kontext, `switch ns` den
@@ -578,6 +634,29 @@ Claude Code lädt die Datei in jeder Session. Sie sagt Claude, dass fehlende Too
 per `nix shell nixpkgs#<paket>` geholt werden statt global installiert. Der
 Abschnitt „Attribution“ legt fest, was in Commits, Pull Requests und anderen
 veröffentlichten Texten nicht stehen darf.
+
+`fs-claude` startet Claude Code gegen den FULLSTACKS-Endpunkt. Es liest nur
+`FULLSTACKS_ANTHROPIC_BASE_URL` und `FULLSTACKS_ANTHROPIC_AUTH_TOKEN` aus der
+nicht verwalteten Datei `~/secrets.env`, setzt sie als `ANTHROPIC_BASE_URL` und
+`ANTHROPIC_AUTH_TOKEN` und entfernt ein eventuell gesetztes
+`ANTHROPIC_API_KEY`. Andere Werte aus `~/secrets.env` gelangen nicht in die
+Umgebung. Alle Argumente gehen unverändert an `claude`.
+
+## pi Coding Agent
+
+[`modules/pi.nix`](modules/pi.nix) installiert `pi` (nixpkgs
+`pi-coding-agent`) auf beiden Plattformen. Standardmodell ist Qwen4 35B-A3B
+auf dem Ollama des NAS (`http://nas.mklug.at:11434/v1`, nur im Heimnetz, ohne
+Anmeldung) mit 128K Kontext und höchstens 32 768 Ausgabe-Tokens.
+
+- `~/.pi/agent/models.json` ist ein Link in den Nix Store und wird bei jedem
+  Apply ersetzt. Neue Modelle oder Provider daher in `modules/pi.nix` eintragen.
+- `~/.pi/agent/settings.json` schreibt pi selbst (`/model`, `/settings`), die
+  Datei bleibt also beschreibbar. Die Aktivierung legt sie nur an oder ergänzt
+  Provider, Modell und Denkstufe `medium`, solange dort noch kein
+  `defaultModel` steht. Ein selbst gewähltes Modell bleibt so erhalten.
+- Die Denkstufe „off“ sendet `reasoning_effort: none`, weil Qwen4 ohne Angabe
+  mit `high` denkt.
 
 ## Claude-Mods
 
