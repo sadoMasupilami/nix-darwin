@@ -117,6 +117,7 @@
       homeSpecialArgs = host: {
         inherit username;
         claudeModsSource = inputs.claude-code-playground;
+        hashicorpTap = inputs.homebrew-hashicorp-tap;
         inherit (host) homeDirectory homeStateVersion repoDirectory;
       };
 
