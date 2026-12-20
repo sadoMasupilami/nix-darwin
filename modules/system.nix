@@ -35,6 +35,12 @@
     configurationRevision = inputs.self.rev or inputs.self.dirtyRev or null;
     primaryUser = username;
     inherit stateVersion;
+
+    # The uninstaller embeds a second, empty nix-darwin system with its own
+    # nixpkgs, manual and options.json. Every nixpkgs update evaluated and
+    # built that twin locally. To uninstall, run
+    # `nix run github:nix-darwin/nix-darwin#darwin-uninstaller` instead.
+    tools.darwin-uninstaller.enable = false;
   };
 
   security.pam.services.sudo_local.touchIdAuth = true;

@@ -508,13 +508,11 @@ das cache.nixos.org für aarch64-darwin nicht ausliefert, sodass sonst jedes
 nixpkgs-Update .NET lokal kompilieren würde. Das Overlay kann entfallen, sobald
 `nix build --dry-run nixpkgs#pre-commit` auf dem Mac pre-commit lädt statt
 dotnet-sdk zu bauen. [`overlays/kcat.nix`](overlays/kcat.nix) repariert
-den Build von kcat: libserdes gegen fmt 12 auf macOS und Linux; mit GCC 16 nur
-auf Linux zusätzlich avro-cpp (neue Warnungen, die avro-cpp per `-Werror` zu
-Fehlern macht; das `-Werror` wird entfernt) und libserdes' mitgeliefertes
-tinycthread (Konflikt mit den C23-Deklarationen von `once_flag`/`call_once` in
-glibc; ein Patch nutzt dann die Versionen der C-Bibliothek).
-Die Auswertung warnt, sobald nixpkgs ein anderes avro-cpp als 1.12.0 liefert;
-dann prüfen, ob die beiden Korrekturen noch nötig sind.
+den Build von kcat nur noch auf Linux: libserdes' mitgeliefertes tinycthread
+kollidiert mit den C23-Deklarationen von `once_flag`/`call_once` in glibc; ein
+Patch nutzt dann die Versionen der C-Bibliothek. Auf macOS kommen libserdes und
+kcat unverändert aus cache.nixos.org. Entfernen, sobald
+`nix build --dry-run nixpkgs#libserdes` auf x86_64-linux nichts mehr baut.
 
 ## Shell, Git und Werkzeuge
 
