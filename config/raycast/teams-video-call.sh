@@ -95,10 +95,8 @@ private_file_mode() {
   local file="$1"
   local mode=""
 
+  # macOS only: GNU stat prints file system info for -f, so no fallback.
   mode="$(/usr/bin/stat -f '%Lp' "$file" 2>/dev/null || true)"
-  if [[ -z "$mode" ]]; then
-    mode="$(/usr/bin/stat -c '%a' "$file" 2>/dev/null || true)"
-  fi
 
   [[ "$mode" == 600 ]]
 }

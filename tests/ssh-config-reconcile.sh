@@ -145,6 +145,22 @@ Host build
   HostName build.example
 EOF
 
+# ssh keywords are case-insensitive: a lowercase managed include counts, and a
+# lowercase DevPod include is dropped as well.
+check lowercase-include "$(fixture_file lowercase-include <<'EOF'
+include ~/.config/devpod/ssh.config
+include ~/.ssh/config.d/nix-darwin.conf
+
+Host build
+  HostName build.example
+EOF
+)" <<'EOF'
+include ~/.ssh/config.d/nix-darwin.conf
+
+Host build
+  HostName build.example
+EOF
+
 # Coder blocks pass through untouched, including a TERM setting that does not
 # belong to a `Host *` block.
 check coder-blocks "$(fixture_file coder-blocks <<'EOF'

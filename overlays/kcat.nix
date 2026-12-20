@@ -10,7 +10,7 @@
 # glibc its bundled tinycthread also needs a patch, see below.
 #
 # avro-cpp: its CMakeLists adds -Werror for GCC only, and GCC 16 raises new
-# warnings in the 1.12.0 sources (e.g. a false -Warray-bounds positive in
+# warnings in the 1.12 sources (e.g. a false -Warray-bounds positive in
 # impl/Schema.cc and -Wunused-but-set-variable in impl/json/JsonIO.cc). So the
 # Linux build fails while clang on macOS builds it unchanged. -Werror is
 # dropped, so the warnings stay visible without failing the build, and only for
@@ -23,7 +23,7 @@
 _final: prev:
 let
   inherit (prev) lib;
-  outdated = prev.avro-cpp.version != "1.12.0";
+  outdated = prev.avro-cpp.version != "1.12.2";
 in
 {
   avro-cpp =

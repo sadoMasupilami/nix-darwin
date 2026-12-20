@@ -715,7 +715,7 @@ Lokal:
 ```bash
 nix flake check --all-systems --no-build
 nix flake check -L --keep-going
-nix develop -c bash tests/run-local-tools-tests.sh
+nix develop -c bash tests/run-local-tools-tests.sh   # nur macOS
 nix develop -c bash tests/nix-config-helpers.sh
 nix develop -c bash tests/nix-gc-recent.sh
 nix develop -c bash tests/glab-sync.sh

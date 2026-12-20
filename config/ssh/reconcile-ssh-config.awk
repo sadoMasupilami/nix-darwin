@@ -78,7 +78,7 @@ BEGIN {
 {
   line = $0
 
-  if (line ~ /^[[:space:]]*Include[[:space:]]+~\/\.config\/devpod\/ssh\.config[[:space:]]*$/) {
+  if (tolower(line) ~ /^[[:space:]]*include[[:space:]]+~\/\.config\/devpod\/ssh\.config[[:space:]]*$/) {
     next
   }
 
@@ -99,7 +99,8 @@ BEGIN {
   }
 
   # Kept once, and only where it applies to every host.
-  if (trim(line) == managed) {
+  # The keyword is case-insensitive, so `include` counts as well.
+  if (tolower(trim(line)) == tolower(managed)) {
     if (in_preamble && !managed_seen) {
       managed_seen = 1
       preamble[++preamble_n] = line
