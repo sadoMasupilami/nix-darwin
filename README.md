@@ -583,9 +583,12 @@ git config --show-origin --get user.email
   aktualisiert.
 - Terraform kommt auf macOS als HashiCorps fertiges Binary aus dem Tap
   `hashicorp/tap` (Homebrew, [`modules/homebrew.nix`](modules/homebrew.nix)),
-  weil nixpkgs das unfreie Paket nur aus dem Quellcode baut. Linux behält
-  terraform aus nixpkgs. Die zsh-Vervollständigung und der Alias `t` gelten auf
-  beiden Plattformen.
+  weil nixpkgs das unfreie Paket nur aus dem Quellcode baut. Linux lädt
+  dasselbe Release direkt von HashiCorp
+  ([`packages/terraform-bin`](packages/terraform-bin/default.nix)); Version und
+  SHA-256 liest es aus der gelockten Tap-Formel, `nix-config-update homebrew`
+  hebt also beide Plattformen gemeinsam. Die zsh-Vervollständigung und der
+  Alias `t` gelten auf beiden Plattformen.
 - kubeswitch heißt weiterhin `switch` und hat Tab-Vervollständigung; die
   Shell-Funktion entsteht beim Build statt bei jedem Shell-Start. kubectx und
   kubens sind entfernt: `switch` wechselt den Kontext, `switch ns` den
