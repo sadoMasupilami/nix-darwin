@@ -13,7 +13,8 @@ set -euo pipefail
 #
 # usage: nix-gc-recent [--force] [--dry-run]
 #   --force    collect even if enough space is free
-#   --dry-run  report what would be protected; needs no root, changes nothing
+#   --dry-run  report what would be protected; needs no root, changes nothing.
+#              Without --force it prints nothing while enough space is free.
 
 min_age_days=${NIX_GC_MIN_AGE_DAYS:-14}
 start_below=${NIX_GC_START_BELOW_FREE_PERCENT:-20}
