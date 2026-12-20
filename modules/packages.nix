@@ -1,4 +1,9 @@
-{ lib, pkgs, ... }:
+{
+  lib,
+  pkgs,
+  hashicorpTap,
+  ...
+}:
 let
   isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
 
@@ -53,11 +58,11 @@ in
       ripgrep
     ]
     ++ lib.optionals isDarwin [ inetutilsTelnet ]
-    # On macOS, Homebrew installs HashiCorp's prebuilt terraform
-    # (modules/homebrew.nix); nixpkgs only builds this unfree package from
-    # source.
+    # HashiCorp's prebuilt terraform: from Homebrew on macOS
+    # (modules/homebrew.nix), on Linux from the same tap formula. nixpkgs only
+    # builds this unfree package from source.
     ++ lib.optionals (!isDarwin) [
-      terraform
+      (callPackage ../packages/terraform-bin { formula = "${hashicorpTap}/Formula/terraform.rb"; })
       inetutils
       unixtools.ifconfig
       unixtools.netstat
