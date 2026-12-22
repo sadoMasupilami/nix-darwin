@@ -265,7 +265,8 @@ Entfernt wird ausschließlich in `nix-config-apply`:
 1. Der Preflight zeigt die Entfernungsliste und stoppt mit Exitcode 3 und
    einem Hash.
 2. Nach Prüfung der Liste `nix-config-apply --accept-zap HASH` ausführen.
-3. Apply entfernt genau die freigegebene Liste mit
+3. Apply baut zuerst die neue Generation; scheitert das, bleibt alles
+   installiert. Dann entfernt es genau die freigegebene Liste mit
    `brew bundle cleanup --all --zap --force`, und zwar mit dem gepinnten
    Homebrew, den gelockten Taps und dem Brewfile, aus denen die Vorschau
    stammt, nicht mit dem Live-Homebrew unter `/opt/homebrew`. Deinstallations-
@@ -273,7 +274,7 @@ Entfernt wird ausschließlich in `nix-config-apply`:
 4. Danach prüft Apply mit einer erneuten Vorschau, dass nichts übrig ist.
    Bleibt etwas übrig oder scheitert die erzwungene Bereinigung selbst, endet
    es mit Exitcode 2, ohne etwas zu aktivieren.
-5. Apply baut die neue Generation und führt ihr `activate` im Prüfmodus aus:
+5. Apply führt das `activate` der neuen Generation im Prüfmodus aus:
    nur die Homebrew-Prüfung und nix-darwins Checks, ohne das Systemprofil
    anzufassen. Schlägt das fehl, endet Apply, ohne etwas zu aktivieren.
    `darwin-rebuild check` taugt dafür nicht: Die erste Zeile von `activate`
