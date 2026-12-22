@@ -96,9 +96,10 @@ in
     ];
 
     # mas and docker-credential-helpers are supplied by Nix system packages.
-    # Ollama's formula dependencies are listed explicitly as well: Homebrew
-    # Bundle's strict `cleanup --all --zap` otherwise proposes removing them
-    # even though Ollama needs them at runtime.
+    # Ollama's formula dependencies are listed explicitly as well. Bundle's
+    # cleanup keeps them on its own since Homebrew 7.0.16, but only a declared
+    # formula is upgraded to the locked version on every activation; an
+    # undeclared dependency waits until Ollama itself is upgraded.
     brews = [
       # Provides `azd`. Core aliases `azd` to this formula, and Bundle upgrades
       # by short name, so a tap formula of that name would be rebuilt from the
