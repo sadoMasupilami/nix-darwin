@@ -338,8 +338,9 @@ Cask-Version für ein Upgrade und installiert sie über die selbst aktualisierte
 App, im Zweifel als Downgrade. Solche Casks stehen in `selfUpdatingCasks` in
 [`modules/homebrew.nix`](modules/homebrew.nix); die Aktivierung pinnt sie vor
 `brew bundle`, und gepinnte Casks überspringt Bundle beim Upgrade. Derzeit
-betrifft das nur `claudebar`. Ein Eintrag kann entfallen, sobald der gelockte
-Cask `auto_updates true` deklariert.
+betrifft das `claudebar` und `minutes`; neue Versionen kommen dort nur noch über
+den Updater der App. Ein Eintrag kann entfallen, sobald der gelockte Cask
+`auto_updates true` deklariert.
 
 Die gewählte Homebrew-Politik ist `autoUpdate = false`, `upgrade = true` und
 `cleanup = "none"` mit der Prüfung oben; gezappt wird nur über die Freigabe in

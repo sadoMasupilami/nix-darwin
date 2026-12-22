@@ -28,9 +28,11 @@ let
   # which can downgrade it and pulls the bundle out from under the running
   # process. A pinned cask is skipped by those upgrades, so activation pins
   # these before `brew bundle`. Drop an entry once its cask in the locked tap
-  # declares `auto_updates true`.
+  # declares `auto_updates true`. Entries are bare tokens, as in the Caskroom.
+  # Vicinae has an updater as well, but turns it off for Homebrew installs.
   selfUpdatingCasks = [
     "claudebar"
+    "minutes"
   ];
 in
 {
@@ -281,7 +283,7 @@ in
       message = "The Homebrew manifest must retain the Minutes cask.";
     }
     {
-      assertion = lib.all (cask: builtins.elem cask caskNames) selfUpdatingCasks;
+      assertion = lib.all (cask: builtins.elem cask (map baseNameOf caskNames)) selfUpdatingCasks;
       message = "Every entry in selfUpdatingCasks must also be declared in homebrew.casks.";
     }
     {
