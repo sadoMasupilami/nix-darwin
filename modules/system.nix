@@ -1,4 +1,6 @@
 {
+  config,
+  lib,
   pkgs,
   inputs,
   username,
@@ -29,6 +31,14 @@
     enableBashCompletion = false;
     # powerlevel10k replaces the prompt anyway.
     promptInit = "";
+    # nix-homebrew's `brew shellenv` exports FPATH and prints nothing in nested
+    # shells. Those inherit a differently ordered fpath, so they and the next
+    # new terminal each rebuild the completion dump. Set the directory in every
+    # shell instead and keep FPATH out of the environment.
+    interactiveShellInit = lib.mkAfter ''
+      fpath=(${config.homebrew.prefix}/share/zsh/site-functions $fpath)
+      typeset +x FPATH
+    '';
   };
 
   system = {
