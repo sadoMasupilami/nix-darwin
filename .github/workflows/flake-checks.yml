@@ -49,22 +49,14 @@ jobs:
           nix flake check --all-systems --no-build --show-trace 2>&1 | tee "$RUNNER_TEMP/eval.log"
           { grep -F 'evaluation warning:' "$RUNNER_TEMP/eval.log" || true; } | sort -u | sed 's/^/::warning::/'
 
+  # The darwin checks are only evaluated above. nix-config-preflight builds them
+  # on the Mac itself before every apply.
   build:
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Linux Home Manager and static checks
-            runner: ubuntu-24.04
-            system: x86_64-linux
-          - name: Apple Silicon nix-darwin and static checks
-            runner: macos-26
-            system: aarch64-darwin
-    runs-on: ${{ matrix.runner }}
+    name: Linux Home Manager and static checks
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      SYSTEM: ${{ matrix.system }}
+      SYSTEM: x86_64-linux
       # Only main writes the store cache; pull requests and the weekly input
       # update restore it but never replace it with their own closures.
       SAVE_CACHE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
@@ -89,10 +81,9 @@ jobs:
           primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-
           save: ${{ env.SAVE_CACHE }}
-          # Compressed, one store of at most this size per runner fits the
-          # 10 GB repository cache limit.
+          # Compressed, a store of at most this size fits the 10 GB repository
+          # cache limit.
           gc-max-store-size-linux: 6G
-          gc-max-store-size-macos: 8G
       - name: Build every check of this system
         run: nix flake check -L --keep-going --show-trace
       # nix flake check leaves no GC roots, so the size-limited collection
