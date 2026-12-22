@@ -254,6 +254,51 @@
             touch "$out"
           '';
 
+      # Runs the shell code the darwin modules generate against stubbed macOS
+      # tools. The snippets are the text of the real configuration, without its
+      # string context, so nothing for macOS has to be built. The certificate
+      # scripts are packages, so their module is instantiated for this system.
+      mkActivationScriptTests =
+        pkgs:
+        let
+          darwinConfig = darwinConfiguration.config;
+          homeActivation = darwinConfig.home-manager.users.${username}.home.activation;
+          certificates = import ./modules/certificates.nix {
+            inherit lib pkgs;
+            config = {
+              environment.etc."ssl/certs/ca-certificates.crt".source = pkgs.writeText "base-bundle" "base\n";
+              system.primaryUser = "tester";
+              users.users.tester.home = "/Users/tester";
+            };
+          };
+        in
+        pkgs.runCommand "activation-script-tests"
+          {
+            nativeBuildInputs = [
+              pkgs.diffutils
+              pkgs.gawk
+              pkgs.jq
+              pkgs.openssl
+            ];
+            src = self;
+            refreshCaBundle = lib.getExe (builtins.head certificates.environment.systemPackages);
+            pi = builtins.unsafeDiscardStringContext homeActivation.piDefaultModel.data;
+            vicinae = builtins.unsafeDiscardStringContext homeActivation.importVicinaeNixConfig.data;
+            ssh = builtins.unsafeDiscardStringContext homeActivation.reconcileSshConfig.data;
+            homebrewGate = builtins.unsafeDiscardStringContext darwinConfig.system.activationScripts.preActivation.text;
+            homeDirectory = machineConfig.darwin.homeDirectory;
+            passAsFile = [
+              "pi"
+              "vicinae"
+              "ssh"
+              "homebrewGate"
+            ];
+          }
+          ''
+            bash "$src/tests/activation-scripts.sh"
+            touch "$out"
+          '';
+
       mkEvaluationCheck =
         pkgs:
         let
@@ -449,6 +494,7 @@
           shell = mkShellCheck darwinPkgs;
         };
         ${linuxSystem} = {
+          activation-scripts = mkActivationScriptTests linuxPkgs;
           evaluation = mkEvaluationCheck linuxPkgs;
           linux-home-manager = linuxHomeConfiguration.activationPackage;
           formatting = mkFormattingCheck linuxPkgs;

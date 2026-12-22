@@ -419,8 +419,9 @@ selbst.
   Start. Entfernte oder misstraute Zertifikate erreichen wget, Python, requests
   und Node also ohne Apply. Die Bundles werden atomar und nur bei geändertem
   Inhalt geschrieben.
-- Kann das Skript das Vertrauen nicht als dieser Benutzer auswerten, bricht es
-  ab und lässt vorhandene Bundles unverändert. Nur wenn noch keine Bundles
+- Kann das Skript das Vertrauen nicht als dieser Benutzer auswerten oder einen
+  Schlüsselbund nicht lesen, bricht es ab und lässt vorhandene Bundles
+  unverändert. Nur wenn noch keine Bundles
   existieren, schreibt es sie stattdessen aus der Sicht von root, also nur mit
   Admin- und System-Vertrauen und ohne die CAs des Benutzers, und meldet
   `admin and system trust settings`; erst ein späterer erfolgreicher Lauf
@@ -822,7 +823,10 @@ meldet alle defekten Derivations in einem Lauf. Einzelne Checks:
 - Nur Apple Silicon: `darwin` (das komplette System), `homebrew-preflight`,
   `local-private-tools` (`tests/run-local-tools-tests.sh`),
   `qwen-meeting-runtime` und `claude-mods`.
-- Nur Linux: `linux-home-manager`.
+- Nur Linux: `linux-home-manager` und `activation-scripts`
+  (`tests/activation-scripts.sh`: der erzeugte Shell-Code der macOS-Module für
+  CA-Bundles, pi, Vicinae, SSH und die Homebrew-Sperre, gegen nachgebaute
+  macOS-Werkzeuge).
 
 ### pre-commit
 
