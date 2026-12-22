@@ -15,6 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 QWEN = REPO_ROOT / "config" / "qwen-meeting" / "qwen-meeting"
 QWEN_SETUP = REPO_ROOT / "config" / "qwen-meeting" / "qwen-meeting-setup"
 TEAMS = REPO_ROOT / "config" / "raycast" / "teams-video-call.sh"
+FS_CLAUDE = REPO_ROOT / "config" / "claude" / "fs-claude.sh"
 LOCAL_PRIVATE_TOOLS_MODULE = REPO_ROOT / "modules" / "local-private-tools.nix"
 
 # The installed qwen wrappers exec Nix's zsh, which is the zsh on PATH inside
@@ -548,6 +549,65 @@ exit {status}
         self.assertEqual(result.returncode, 1)
         self.assertEqual(stat.S_IMODE(self.state.stat().st_mode), 0o755)
         self.assertFalse(self.state.joinpath("status").exists())
+
+
+class FsClaudeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory(prefix="fs-claude-test.")
+        self.home = Path(self.temporary.name)
+        write_executable(
+            self.home / "claude",
+            "#!/usr/bin/env bash\n"
+            'printf "%s\\n" "$ANTHROPIC_BASE_URL" "$ANTHROPIC_AUTH_TOKEN"'
+            ' "${ANTHROPIC_API_KEY-unset}" "${OTHER_SECRET-unset}" "$@"\n',
+        )
+        self.environment = os.environ.copy()
+        for name in ("FULLSTACKS_ANTHROPIC_BASE_URL", "FULLSTACKS_ANTHROPIC_AUTH_TOKEN", "OTHER_SECRET"):
+            self.environment.pop(name, None)
+        self.environment.update(
+            {
+                "HOME": str(self.home),
+                "PATH": f"{self.home}:{os.environ['PATH']}",
+                "ANTHROPIC_API_KEY": "leftover",
+            }
+        )
+
+    def tearDown(self) -> None:
+        self.temporary.cleanup()
+
+    def run_fs_claude(self, secrets: str) -> subprocess.CompletedProcess[str]:
+        (self.home / "secrets.env").write_text(secrets, encoding="utf-8")
+        # The strict mode writeShellApplication puts in front of the script.
+        return run_command(
+            ["bash", "-euo", "pipefail", str(FS_CLAUDE), "-p", "two words"],
+            self.environment,
+        )
+
+    def test_only_the_two_values_are_passed_on_whatever_else_the_file_does(self) -> None:
+        values = (
+            "export OTHER_SECRET=private\n"
+            "FULLSTACKS_ANTHROPIC_BASE_URL=https://ai.example.test\n"
+            "FULLSTACKS_ANTHROPIC_AUTH_TOKEN=token\n"
+        )
+        for name, secrets in {
+            "plain": values,
+            "prints": "echo loaded\n" + values,
+            "unset variable": "export EXTRA=$NOT_SET/bin\n" + values,
+            "failing last command": values + "[ -f /nonexistent ] && . /nonexistent\n",
+        }.items():
+            with self.subTest(name):
+                result = self.run_fs_claude(secrets)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(
+                    result.stdout.splitlines(),
+                    ["https://ai.example.test", "token", "unset", "unset", "-p", "two words"],
+                )
+
+    def test_missing_value_is_named_and_claude_not_started(self) -> None:
+        result = self.run_fs_claude("FULLSTACKS_ANTHROPIC_BASE_URL=https://ai.example.test\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("FULLSTACKS_ANTHROPIC_AUTH_TOKEN", result.stderr)
+        self.assertEqual(result.stdout, "")
 
 
 class ConfigurationSafetyTests(unittest.TestCase):
