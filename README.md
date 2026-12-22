@@ -623,7 +623,8 @@ glab-sync -d DIR GROUP
 ```
 
 - Geklont oder aktualisiert werden nur Projekte der Gruppe selbst und ihrer
-  Untergruppen. Projekte, die nur mit der Gruppe geteilt sind, erscheinen nicht;
+  Untergruppen. Projekte, die nur mit der Gruppe geteilt oder zur Löschung
+  vorgemerkt sind, erscheinen nicht;
   ein Pfad außerhalb der Gruppe wird mit einer Warnung übersprungen.
 - Ohne `GROUP` ermittelt das Skript die Gruppe aus dem flachsten passenden
   Clone unterhalb des aktuellen Verzeichnisses, in einem Durchlauf bis zu
