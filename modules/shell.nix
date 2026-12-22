@@ -66,6 +66,9 @@ in
         # Keep suggestions legible with the configured Ghostty color scheme.
         highlight = "fg=10";
       };
+      # Otherwise every prompt wraps all ~200 widgets again. All plugins are
+      # loaded before the first prompt, so wrapping them once is enough.
+      localVariables.ZSH_AUTOSUGGEST_MANUAL_REBIND = 1;
       history = {
         # Without this a closing shell replaces the file with its own list and
         # drops what other terminals saved since it started.
