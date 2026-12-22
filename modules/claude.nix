@@ -5,18 +5,7 @@ let
   # environment.
   fs-claude = pkgs.writeShellApplication {
     name = "fs-claude";
-    text = ''
-      secrets="$HOME/secrets.env"
-      # shellcheck source=/dev/null
-      base_url=$(. "$secrets" && printf '%s' "''${FULLSTACKS_ANTHROPIC_BASE_URL:?missing in $secrets}")
-      # shellcheck source=/dev/null
-      auth_token=$(. "$secrets" && printf '%s' "''${FULLSTACKS_ANTHROPIC_AUTH_TOKEN:?missing in $secrets}")
-
-      # A leftover API key would compete with the auth token.
-      unset ANTHROPIC_API_KEY
-      export ANTHROPIC_BASE_URL="$base_url" ANTHROPIC_AUTH_TOKEN="$auth_token"
-      exec claude "$@"
-    '';
+    text = builtins.readFile ../config/claude/fs-claude.sh;
   };
 in
 {
