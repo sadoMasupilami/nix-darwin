@@ -60,7 +60,12 @@ match_clone() {
   remote_location "$url" || return 1
   [[ "$url_path" == */"$rel" ]] || return 1
   prefix=${url_path%/"$rel"}
-  [[ "$PWD" == */"$prefix" ]] || return 1
+  # GitLab paths ignore case, and so does the usual macOS volume: after
+  # `cd .../group` $PWD may differ from the real .../Group. -ef still requires
+  # that GitLab's spelling names this very folder, so a case-sensitive volume
+  # does not get a second copy next to it.
+  [[ "${PWD,,}" == */"${prefix,,}" ]] || return 1
+  [[ "$PWD" -ef "${PWD:0:${#PWD}-${#prefix}}$prefix" ]] || return 1
   group=$prefix
   remote_host=$url_host
 }
