@@ -148,15 +148,30 @@ encoded=$(printf %s "$group" | jq -sRr @uri)
 # with_shared defaults to true and would also list projects of other
 # namespaces that are merely shared with the group. Each line starts with
 # whether the project lies inside the group; GitLab paths are case-insensitive.
+# archived=false still lists projects that are pending deletion. GitLab renames
+# those to NAME-deletion_scheduled-ID, so each would be cloned a second time.
 if ! projects=$(glab api --paginate \
   "groups/$encoded/projects?include_subgroups=true&archived=false&with_shared=false&per_page=100" |
   jq -r --arg group "$group" '
     .[]
+    | select(.marked_for_deletion_on == null)
     | ((.path_with_namespace | ascii_downcase) | startswith(($group | ascii_downcase) + "/")) as $inside
     | "\($inside) \(.path_with_namespace) \(.http_url_to_repo)"'); then
   echo "glab-sync: could not list projects of group '$group'" >&2
   exit 1
 fi
+
+# Fast-forwards the clone at $1. git pull fails while a project has no commits
+# yet, so a clone without any ref is fetched first and counts as up to date
+# when that brings nothing.
+update_clone() {
+  local -a git_clone=(git "${credential_config[@]}" -C "$1")
+  if [[ -z "$("${git_clone[@]}" for-each-ref --count=1)" ]]; then
+    "${git_clone[@]}" fetch --quiet || return 1
+    [[ -n "$("${git_clone[@]}" for-each-ref --count=1)" ]] || return 0
+  fi
+  "${git_clone[@]}" pull --ff-only --quiet
+}
 
 cloned=0
 pulled=0
@@ -171,7 +186,7 @@ while read -r inside path url; do
   fi
   if [[ -e "$path/.git" ]]; then
     echo "↻ $path"
-    if git "${credential_config[@]}" -C "$path" pull --ff-only --quiet </dev/null; then
+    if update_clone "$path" </dev/null; then
       pulled=$((pulled + 1))
     else
       echo "⚠ $path: pull failed" >&2

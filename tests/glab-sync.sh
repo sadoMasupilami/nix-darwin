@@ -120,6 +120,28 @@ fi
 assert_contains 'group/sub/lib: exists but is not a git repository' "$fixture/err"
 assert_contains '1 failed' "$fixture/out"
 
+# A project without commits is cloned, stays up to date while it is empty and
+# is fast-forwarded once it has commits. One that is pending deletion is not
+# listed as archived, but must not be cloned under its new name.
+git init --quiet --bare "$remotes/group/empty.git"
+make_remote group/old-deletion_scheduled-7
+cat >"$FAKE_PROJECTS" <<EOF
+[
+  { "path_with_namespace": "group/empty", "http_url_to_repo": "$remotes/group/empty.git", "marked_for_deletion_on": null },
+  { "path_with_namespace": "group/old-deletion_scheduled-7", "http_url_to_repo": "$remotes/group/old-deletion_scheduled-7.git", "marked_for_deletion_on": "2026-10-01" }
+]
+EOF
+glab_sync -d "$base" group >"$fixture/out" 2>"$fixture/err"
+assert_contains 'glab-sync: 1 cloned, 0 updated, 0 failed' "$fixture/out"
+[[ ! -e "$base/group/old-deletion_scheduled-7" ]] || fail 'a project pending deletion was cloned'
+glab_sync -d "$base" group >"$fixture/out" 2>"$fixture/err" || fail 'an empty project counted as a failure'
+assert_contains 'glab-sync: 0 cloned, 1 updated, 0 failed' "$fixture/out"
+git clone --quiet "$remotes/group/empty.git" "$fixture/work/group/empty" 2>/dev/null
+git -C "$fixture/work/group/empty" commit --quiet --allow-empty -m first
+git -C "$fixture/work/group/empty" push --quiet origin HEAD
+glab_sync -d "$base" group >"$fixture/out" 2>"$fixture/err"
+[[ "$(git -C "$base/group/empty" log -1 --format=%s)" == first ]] || fail 'the first commit of an empty project was not pulled'
+
 # Without GROUP the group comes from the clones below the current folder:
 # here only a subgroup clone, two levels down, has a matching https origin.
 printf '[]\n' >"$FAKE_PROJECTS"
