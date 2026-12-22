@@ -508,10 +508,11 @@ overlays.default
 `overlays.default` bündelt zwei Overlays.
 [`overlays/pre-commit.nix`](overlays/pre-commit.nix) schaltet nur auf macOS die
 Testsuite von pre-commit ab: Sie braucht das aus dem Quellcode gebaute .NET-8-SDK,
-das cache.nixos.org für aarch64-darwin nicht ausliefert, sodass sonst jedes
-nixpkgs-Update .NET lokal kompilieren würde. Das Overlay kann entfallen, sobald
-`nix build --dry-run nixpkgs#pre-commit` auf dem Mac pre-commit lädt statt
-dotnet-sdk zu bauen. [`overlays/kcat.nix`](overlays/kcat.nix) repariert
+das cache.nixos.org für aarch64-darwin nicht zuverlässig ausliefert, sodass
+sonst manche nixpkgs-Updates .NET lokal kompilieren würden. Ein einzelner
+Cache-Treffer genügt nicht als Beleg, dass das Overlay entfallen kann: Von vier
+geprüften nixpkgs-Ständen fehlte pre-commit bei einem. Es kann entfallen, sobald
+pre-commit `sdk_8_0-source` nicht mehr braucht. [`overlays/kcat.nix`](overlays/kcat.nix) repariert
 den Build von kcat nur noch auf Linux: libserdes' mitgeliefertes tinycthread
 kollidiert mit den C23-Deklarationen von `once_flag`/`call_once` in glibc; ein
 Patch nutzt dann die Versionen der C-Bibliothek. Auf macOS kommen libserdes und
