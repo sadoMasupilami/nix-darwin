@@ -216,6 +216,8 @@ nix-config-apply [--gc] [--accept-zap HASH]
 - Exitcodes des Preflights: 0 bestanden, 3 Bereinigung braucht eine Freigabe,
   jeder andere Wert ist ein Fehler. Stürzt Homebrew mit Status 1 ab, meldet der
   Preflight das als Fehler (Exitcode 2) und gibt keinen Freigabe-Hash aus.
+  Auch `nix-config-update` und `nix-config-apply` enden nur für diese Freigabe
+  mit 3: Endet ein Befehl darin selbst mit 3, etwa die Aktivierung, wird daraus 2.
 - Ein nicht leerer Zap-Preview (auch nur alte Versionen oder Cache-Dateien)
   stoppt mit Exitcode 3. Nach Prüfung der Liste kann der ausgegebene Befehl
   `nix-config-apply --accept-zap HASH` ausgeführt werden; aus dem Checkout
