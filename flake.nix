@@ -26,9 +26,9 @@
       flake = false;
     };
 
-    # Homebrew itself. nix-homebrew still pins 7.0.4, which cannot parse the
-    # current homebrew-core (`resource "…", :test`, e.g. in ollama). Bump this
-    # tag when a tap update needs a newer Homebrew.
+    # Homebrew itself. nix-homebrew still pins 7.0.15, and
+    # packages/homebrew-preflight needs at least 7.0.19. Bump this tag when a
+    # tap update needs a newer Homebrew.
     brew-src = {
       url = "github:Homebrew/brew/7.0.21";
       flake = false;
