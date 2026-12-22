@@ -67,6 +67,9 @@ in
         highlight = "fg=10";
       };
       history = {
+        # Without this a closing shell replaces the file with its own list and
+        # drops what other terminals saved since it started.
+        append = true;
         ignoreDups = true;
         save = 100000;
         share = false;
