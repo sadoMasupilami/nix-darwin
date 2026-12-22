@@ -89,6 +89,12 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
+# Without these traps, a signal to this shell alone (kill, launchctl) would run
+# cleanup at once and drop the protection roots while nix-store may not have
+# read them yet, for example while it waits for another collector's lock. With
+# them, bash first waits for the running command.
+trap 'exit 129' HUP
+trap 'exit 143' TERM
 
 # Roots left behind by an interrupted run would skew the dead-path list.
 if [[ "$dry_run" == false ]]; then
