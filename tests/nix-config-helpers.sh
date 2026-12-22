@@ -119,7 +119,9 @@ if [[ " $* " == *' flake prefetch '* ]]; then
   if [[ "${FAKE_PREFETCH_STATUS:-0}" != 0 ]]; then exit "$FAKE_PREFETCH_STATUS"; fi
   rev_json=null
   if [[ -n "${FAKE_SNAPSHOT_REV:-}" ]]; then rev_json="\"$FAKE_SNAPSHOT_REV\""; fi
-  if [[ -f "$NIX_CONFIG_REPO/mutated" ]]; then
+  if [[ -n "${FAKE_STORE_PATH:-}" ]]; then
+    printf '{"storePath":"%s","locked":{}}\n' "$FAKE_STORE_PATH"
+  elif [[ -f "$NIX_CONFIG_REPO/mutated" ]]; then
     printf '{"storePath":"/nix/store/changed-source","locked":{"rev":%s}}\n' "$rev_json"
   else
     printf '{"storePath":"/nix/store/test-source","locked":{"rev":%s}}\n' "$rev_json"
@@ -140,15 +142,13 @@ fi
 if [[ " $* " == *' eval '* ]]; then
   if [[ " $* " == *'nix-homebrew.package.version'* ]]; then
     printf '%s' "${FAKE_EXPECTED_BREW_VERSION:-6.0.15}"
-  elif [[ "${FAKE_BREWFILE_MODE:-complete}" == missing-chatgpt ]]; then
-    printf '%s\n' \
-      '# Created by `nix-darwin`'"'"'s `homebrew` module' \
-      'cask "silverstein/tap/minutes", args: { appdir: "/Applications" }, trusted: true'
   else
-    printf '%s\n' \
-      '# Created by `nix-darwin`'"'"'s `homebrew` module' \
-      'cask "chatgpt", trusted: true' \
-      'cask "silverstein/tap/minutes", args: { appdir: "/Applications" }, trusted: true'
+    mode=${FAKE_BREWFILE_MODE:-complete}
+    [[ "$mode" != empty ]] || exit 0
+    [[ "$mode" == missing-header ]] || printf '%s\n' '# Created by `nix-darwin`'"'"'s `homebrew` module'
+    [[ "$mode" == missing-chatgpt ]] || printf '%s\n' 'cask "chatgpt", trusted: true'
+    [[ "$mode" == missing-minutes ]] || printf '%s\n' 'cask "silverstein/tap/minutes", args: { appdir: "/Applications" }, trusted: true'
+    [[ "$mode" != nix-owned-mas ]] || printf '%s\n' 'brew "mas"'
   fi
 fi
 
@@ -231,8 +231,10 @@ case "${1:-} ${2:-} ${3:-}" in
       # Its trailing `brew cleanup` can still fail and end the run non-zero.
       exit "${FAKE_FORCE_CLEANUP_STATUS:-0}"
     fi
+    # A preview that can read an answer could ask to remove the list.
+    if IFS= read -r answer; then printf 'cleanup preview read <%s>\n' "$answer" >>"$FAKE_COMMAND_LOG"; fi
     if [[ -e "$FAKE_STATE_DIR/cleaned" ]]; then
-      exit 0
+      exit "${FAKE_REMAINING_STATUS:-0}"
     elif [[ "${FAKE_CLEANUP_CRASH:-0}" == 1 ]]; then
       printf 'Error: undefined method for nil\n' >&2
       exit 1
@@ -477,6 +479,13 @@ bad formula' NIX_CONFIG_TEST_SYSTEM=Darwin \
 fi
 assert_not_contains '<valid-formula>' "$log_file"
 assert_not_contains '<bad formula>' "$log_file"
+for name in ../evil a/../b a/./b a//b --force; do
+  reset
+  if FAKE_FORMULA_LIST=$name NIX_CONFIG_TEST_SYSTEM=Darwin "$preflight" >/dev/null 2>&1; then
+    fail "installed formula name $name unexpectedly passed preflight"
+  fi
+  assert_not_contains "<$name>" "$log_file"
+done
 
 reset
 if FAKE_BREW_CASK_LIST_STATUS=17 NIX_CONFIG_TEST_SYSTEM=Darwin \
@@ -503,12 +512,51 @@ assert_matches '> <--> <[^>]*/Brewfile>$' "$log_file"
 assert_not_contains 'pinned-brew <bundle> <check>' "$log_file"
 assert_not_contains 'sudo' "$log_file"
 
+# An empty or foreign Brewfile would mark every installed package for removal,
+# and the retained casks and Nix-owned tools are fixed boundaries.
+for mode in empty missing-header missing-chatgpt missing-minutes nix-owned-mas; do
+  reset
+  preflight_status=0
+  FAKE_BREWFILE_MODE=$mode NIX_CONFIG_TEST_SYSTEM=Darwin \
+    "$preflight" >/dev/null 2>&1 || preflight_status=$?
+  [[ "$preflight_status" == 2 ]] || fail "Brewfile mode $mode returned $preflight_status instead of 2"
+  assert_contains '#darwinConfigurations.macos.config.homebrew.brewfile>' "$log_file"
+  assert_not_contains 'pinned-brew <bundle>' "$log_file"
+done
+
+# Unusable build results never reach brew.
+for brew_out in '' "$fake_homebrew"$'\n'"$fake_homebrew" "$fixture/no-brew"; do
+  reset
+  preflight_status=0
+  FAKE_HOMEBREW_PREFLIGHT_OUT=$brew_out NIX_CONFIG_TEST_SYSTEM=Darwin \
+    "$preflight" >/dev/null 2>&1 || preflight_status=$?
+  [[ "$preflight_status" == 2 ]] || fail "invalid homebrew-preflight output returned $preflight_status instead of 2"
+  assert_not_contains 'pinned-brew' "$log_file"
+done
+
+# A snapshot outside the store is not immutable, and a directory that is no
+# flake checkout would be copied into the store unfiltered.
+for helper in "$preflight" "$apply"; do
+  reset
+  if FAKE_STORE_PATH="$fake_repo" NIX_CONFIG_TEST_SYSTEM=Linux "$helper" >/dev/null 2>&1; then
+    fail 'snapshot outside the Nix store unexpectedly accepted'
+  fi
+  assert_not_contains '<check>' "$log_file"
+done
 reset
-if FAKE_BREWFILE_MODE=missing-chatgpt NIX_CONFIG_TEST_SYSTEM=Darwin \
-  "$preflight" >/dev/null 2>&1; then
-  fail 'missing chatgpt unexpectedly succeeded'
+if NIX_CONFIG_TEST_SYSTEM=Linux "$preflight" --snapshot "path:$fake_repo" >/dev/null 2>&1; then
+  fail 'mutable --snapshot unexpectedly accepted'
 fi
-assert_not_contains 'pinned-brew <info> <--json=v2> <--cask>' "$log_file"
+mkdir -p "$fixture/no-git" "$fixture/no-flake/.git"
+cp "$fake_repo/flake.nix" "$fake_repo/flake.lock" "$fixture/no-git/"
+for bad_repo in "$fixture/no-git" "$fixture/no-flake"; do
+  for helper in "$update" "$preflight" "$apply"; do
+    helper_status=0
+    NIX_CONFIG_REPO=$bad_repo NIX_CONFIG_TEST_SYSTEM=Linux "$helper" >/dev/null 2>&1 || helper_status=$?
+    [[ "$helper_status" == 2 ]] || fail "$helper returned $helper_status instead of 2 for $bad_repo"
+  done
+done
+[[ ! -s "$log_file" ]] || fail 'a rejected source still reached nix'
 
 reset
 NIX_CONFIG_TEST_SYSTEM=Linux "$apply" >/dev/null
@@ -654,7 +702,8 @@ approval=$(sed -n 's/.*--accept-zap \([a-f0-9]*\)$/\1/p' "$fixture/zap.err")
 # checked Brewfile, verified, and only then is the system switched.
 reset
 FAKE_BREW_CLEANUP_STATUS=1 NIX_CONFIG_TEST_SYSTEM=Darwin \
-  "$apply" --accept-zap "$approval" >/dev/null
+  "$apply" --accept-zap "$approval" >/dev/null <<<y
+assert_not_contains 'cleanup preview read' "$log_file"
 assert_matches "^pinned-brew <bundle> <cleanup> <--all> <--zap> <--force> <--file=$fixture/tmp/nix-config-apply\.[^/>]*/Brewfile>$" "$log_file"
 assert_before 'pinned-brew <bundle> <cleanup> <--all> <--zap> <--force>' 'sudo' "$log_file"
 assert_before 'activate checkActivation=1' '#darwin-rebuild> <--> <switch>' "$log_file"
@@ -677,6 +726,26 @@ assert_contains 'did not complete' "$fixture/zap.err"
 assert_contains '<--force>' "$log_file"
 assert_not_contains 'sudo' "$log_file"
 
+# So does a re-check that fails without naming what is left.
+reset
+apply_status=0
+FAKE_REMAINING_STATUS=1 FAKE_BREW_CLEANUP_STATUS=1 NIX_CONFIG_TEST_SYSTEM=Darwin \
+  "$apply" --accept-zap "$approval" >/dev/null 2>"$fixture/zap.err" || apply_status=$?
+[[ "$apply_status" == 2 ]] || fail "failed cleanup re-check returned $apply_status instead of 2"
+assert_contains 'did not complete' "$fixture/zap.err"
+assert_not_contains 'sudo' "$log_file"
+
+# A failed or ambiguous system build removes nothing.
+for system_out in '' "$fake_system"$'\n'"$fake_system" "$fixture/no-system"; do
+  reset
+  apply_status=0
+  FAKE_DARWIN_SYSTEM_OUT=$system_out FAKE_BREW_CLEANUP_STATUS=1 NIX_CONFIG_TEST_SYSTEM=Darwin \
+    "$apply" --accept-zap "$approval" >/dev/null 2>&1 || apply_status=$?
+  [[ "$apply_status" == 2 ]] || fail "invalid system build returned $apply_status instead of 2"
+  assert_not_contains '<--force>' "$log_file"
+  assert_not_contains 'sudo' "$log_file"
+done
+
 # A failing forced run still gets the re-check and stops with exit 2.
 reset
 apply_status=0
@@ -689,14 +758,22 @@ assert_count 2 'pinned-brew <bundle> <cleanup> <--all> <--zap> <--file=' "$log_f
 assert_not_contains 'sudo' "$log_file"
 
 # Only the prefix owner removes packages, never root or another user.
-reset
-if NIX_CONFIG_TEST_HOMEBREW_PREFIX="$fixture/not-the-prefix" FAKE_BREW_CLEANUP_STATUS=1 NIX_CONFIG_TEST_SYSTEM=Darwin \
-  "$apply" --accept-zap "$approval" >/dev/null 2>"$fixture/zap.err"; then
-  fail 'cleanup ran without owning the Homebrew prefix'
+foreign_prefix=/
+if [[ -O / ]]; then
+  foreign_prefix="$fixture/foreign-prefix"
+  mkdir "$foreign_prefix"
+  chown 65534 "$foreign_prefix" 2>/dev/null || foreign_prefix="$fixture/not-the-prefix"
 fi
-assert_contains 'owner of' "$fixture/zap.err"
-assert_not_contains '<--force>' "$log_file"
-assert_not_contains 'sudo' "$log_file"
+for prefix in "$fixture/not-the-prefix" "$foreign_prefix"; do
+  reset
+  if NIX_CONFIG_TEST_HOMEBREW_PREFIX=$prefix FAKE_BREW_CLEANUP_STATUS=1 NIX_CONFIG_TEST_SYSTEM=Darwin \
+    "$apply" --accept-zap "$approval" >/dev/null 2>"$fixture/zap.err"; then
+    fail 'cleanup ran without owning the Homebrew prefix'
+  fi
+  assert_contains 'owner of' "$fixture/zap.err"
+  assert_not_contains '<--force>' "$log_file"
+  assert_not_contains 'sudo' "$log_file"
+done
 
 reset
 if FAKE_BREW_CLEANUP_STATUS=1 NIX_CONFIG_TEST_SYSTEM=Darwin \
