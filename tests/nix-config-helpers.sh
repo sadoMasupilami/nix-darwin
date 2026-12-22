@@ -166,7 +166,15 @@ if [[ " $* " == *' build '* ]] && [[ " $* " == *'#darwinConfigurations.macos.sys
   printf '%s\n' "$FAKE_DARWIN_SYSTEM_OUT"
 fi
 
-if [[ " $* " == *' switch '* ]]; then exit "${FAKE_SWITCH_STATUS:-0}"; fi
+if [[ " $* " == *' switch '* ]]; then
+  # The fake sudo execs, so the parent is apply. Give it time to clean up.
+  if [[ -n "${FAKE_SWITCH_SIGNAL:-}" ]]; then
+    kill "-$FAKE_SWITCH_SIGNAL" "$PPID"
+    sleep 0.5
+    printf 'switch sees %s work dirs\n' "$(find "$TMPDIR" -mindepth 1 -maxdepth 1 -name 'nix-config-apply.*' | wc -l | tr -d ' ')" >>"$FAKE_COMMAND_LOG"
+  fi
+  exit "${FAKE_SWITCH_STATUS:-0}"
+fi
 EOF
 
 # Like nix-darwin's activate: `env -i` in the first line clears the
@@ -557,6 +565,17 @@ for system in Darwin Linux; do
     "$apply" --gc >/dev/null 2>&1 || apply_status=$?
   [[ "$apply_status" == 2 ]] || fail "$system switch status 3 returned $apply_status instead of 2"
   assert_contains '<switch>' "$log_file"
+  assert_not_contains 'nix-collect-garbage' "$log_file"
+done
+# A signal ends apply only after the running switch, which still needs the
+# snapshot's GC root in the work directory, and before the collection.
+for signal in HUP:129 TERM:143; do
+  reset
+  apply_status=0
+  FAKE_SWITCH_SIGNAL=${signal%:*} NIX_CONFIG_TEST_SYSTEM=Darwin \
+    "$apply" --gc >/dev/null 2>&1 || apply_status=$?
+  [[ "$apply_status" == "${signal#*:}" ]] || fail "apply ended by $signal returned $apply_status"
+  assert_contains 'switch sees 1 work dirs' "$log_file"
   assert_not_contains 'nix-collect-garbage' "$log_file"
 done
 for failure in FAKE_BREW_VERSION_STATUS FAKE_BREW_TAP_CHECK_STATUS FAKE_BREW_CASK_LIST_STATUS \

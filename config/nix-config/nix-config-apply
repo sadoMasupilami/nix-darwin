@@ -31,6 +31,10 @@ on_exit() {
   fi
 }
 trap on_exit EXIT
+# Let the running command finish first: its Brewfile and the GC roots of the
+# snapshot and the new system live in work_dir.
+trap 'exit 129' HUP
+trap 'exit 143' TERM
 flake_ref=$(nix_config_snapshot "$repo" "$work_dir/source")
 ulimit -n 65536 2>/dev/null || true
 cd -- "$repo"

@@ -92,6 +92,12 @@ printf '\n' >>"$FAKE_COMMAND_LOG"
 case "$*" in
   '--gc --print-dead') awk '{ print $2 }' "$FAKE_ATIMES" ;;
   '--gc --quiet')
+    # Signal only the script, before this collection has read the roots, and
+    # give it time to remove them.
+    if [[ -n "${FAKE_SIGNAL:-}" ]]; then
+      kill "-$FAKE_SIGNAL" "$PPID"
+      sleep 0.5
+    fi
     for root in "$NIX_GC_ROOTS_DIR"/*; do
       if [[ -L "$root" ]]; then
         printf 'root %s -> %s\n' "${root##*/}" "$(readlink "$root")" >>"$FAKE_COMMAND_LOG"
@@ -175,6 +181,16 @@ assert_contains 'root bbbbbbbb-recent -> /nix/store/bbbbbbbb-recent' "$log_file"
 assert_not_contains 'aaaaaaaa-old ->' "$log_file"
 assert_not_contains 'cccccccc-stale' "$log_file"
 [[ ! -e "$roots_dir" ]] || fail 'protection roots were left behind'
+
+# A signal must not remove the roots under the running collection.
+for signal in HUP:129 TERM:143; do
+  : >"$log_file"
+  status=0
+  FAKE_SIGNAL=${signal%:*} FAKE_FREE_PERCENT=15 gc_recent >/dev/null 2>&1 || status=$?
+  [[ "$status" == "${signal#*:}" ]] || fail "run ended by $signal returned $status"
+  assert_contains 'root bbbbbbbb-recent -> /nix/store/bbbbbbbb-recent' "$log_file"
+  [[ ! -e "$roots_dir" ]] || fail "$signal left the protection roots behind"
+done
 
 # Nearly full: the age protection is dropped.
 : >"$log_file"
