@@ -96,7 +96,12 @@ in
       ];
       initContent = lib.mkMerge [
         (lib.mkBefore ''
-          # powerlevel10k instant prompt; keep it at the top of .zshrc.
+          # Load a project's .envrc before the instant prompt. Otherwise the
+          # hook prints during init, and powerlevel10k shows a long warning in
+          # every shell opened inside such a project.
+          emulate zsh -c "$(${lib.getExe config.programs.direnv.package} export zsh)"
+
+          # powerlevel10k instant prompt; no console output below this line.
           if [[ -r "''${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-''${(%):-%n}.zsh" ]]; then
             source "''${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-''${(%):-%n}.zsh"
           fi
