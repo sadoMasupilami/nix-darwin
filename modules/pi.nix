@@ -48,22 +48,24 @@ in
     };
 
     # pi writes settings.json itself (/model, /settings), so it stays mutable.
-    # Activation only fills in the default model where none is set yet.
+    # Activation only fills in the default model where none is set yet. pi reads
+    # an empty file as no settings. Anything but an object is left alone with a
+    # warning, because a jq error would abort the whole activation.
     activation.piDefaultModel = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
       pi_settings="${agentDir}/settings.json"
       pi_defaults='{"defaultProvider":"${provider}","defaultModel":"${model}","defaultThinkingLevel":"medium"}'
 
       if [[ -L "$pi_settings" ]]; then
         warnEcho "$pi_settings is a symlink; not setting the default model"
-      elif [[ ! -e "$pi_settings" ]]; then
+      elif [[ ! -s "$pi_settings" ]]; then
         if [[ -v DRY_RUN ]]; then
           verboseEcho "Would create $pi_settings"
         else
           run mkdir -p "${agentDir}"
           printf '%s\n' "$pi_defaults" | ${pkgs.jq}/bin/jq . > "$pi_settings"
         fi
-      elif ! ${pkgs.jq}/bin/jq empty "$pi_settings" 2>/dev/null; then
-        warnEcho "Cannot parse $pi_settings; set the default model by hand"
+      elif ! ${pkgs.jq}/bin/jq -e 'type == "object"' "$pi_settings" >/dev/null 2>&1; then
+        warnEcho "$pi_settings is not a JSON object; set the default model by hand"
       elif ! ${pkgs.jq}/bin/jq -e 'has("defaultModel")' "$pi_settings" >/dev/null; then
         if [[ -v DRY_RUN ]]; then
           verboseEcho "Would set the default model in $pi_settings"
