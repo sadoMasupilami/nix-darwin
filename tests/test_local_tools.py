@@ -521,6 +521,16 @@ exit {status}
                     self.assertIn("users=j%C3%BCrgen.%C5%82ukasz%40example.at&", url)
                     self.assertIn("tenantId=tenant-%C3%BC&", url)
 
+    def test_search_ignores_the_case_of_umlauts_in_any_locale(self) -> None:
+        self.write_contacts(
+            "Özlem Šimić,one@example.test,tenant-one\nTwo,two@example.test,tenant-two\n"
+        )
+        for locale in ("C", "en_US.UTF-8"):
+            for query in ("özlem", "ÖZLEM", "šimi"):
+                with self.subTest(locale=locale, query=query):
+                    self.environment["LC_ALL"] = locale
+                    self.assertIn("users=one%40example.test&", self.call_url(query))
+
     def test_existing_insecure_config_directory_is_rejected_not_changed(self) -> None:
         self.write_contacts("Private Name,private@example.test,secret-tenant\n")
         self.csv.parent.chmod(0o755)
