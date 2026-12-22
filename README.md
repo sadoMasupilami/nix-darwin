@@ -869,19 +869,19 @@ nicht doppelt, sie sind über ihren Pull Request abgedeckt.
 
 - „Evaluate every system“ (`ubuntu-24.04`) wertet mit
   `nix flake check --all-systems --no-build` alle Systeme aus.
-- „Linux Home Manager and static checks“ (`ubuntu-24.04`) und „Apple Silicon
-  nix-darwin and static checks“ (`macos-26`) führen jeweils
-  `nix flake check -L --keep-going` aus. Jeder Runner baut damit automatisch
-  jeden Check seines Systems aus `flake.nix`; neue Checks brauchen keine
-  Workflow-Änderung.
+- „Linux Home Manager and static checks“ (`ubuntu-24.04`) führt
+  `nix flake check -L --keep-going` aus und baut damit automatisch jeden
+  Linux-Check aus `flake.nix`; neue Checks brauchen keine Workflow-Änderung.
+- Einen Mac-Runner gibt es bewusst nicht. Die Checks für Apple Silicon wertet CI
+  nur aus; gebaut werden sie vom Preflight auf dem Mac, also vor jedem Apply. Ein
+  grüner Lauf heißt daher nicht, dass das macOS-System baut.
 - CI hat nur `contents: read` und führt keine Systemaktivierung,
   Homebrew-Upgrades oder Zap-Bereinigung aus.
 - Nix-Store-Cache: `nix-community/cache-nix-action` im GitHub-Actions-Cache,
   ohne Secret. Der Schlüssel besteht aus Betriebssystem und Hash von
   `flake.lock`. Nur Pushes auf `main` speichern; Pull Requests und der
   Wochenlauf stellen nur wieder her. Vor dem Speichern wird der Store auf 6 GB
-  (Linux) bzw. 8 GB (macOS) gekürzt, die aktuellen Check-Ergebnisse bleiben
-  dabei erhalten. Der erste Lauf nach jeder Änderung von `flake.lock` baut ohne
+  gekürzt, die aktuellen Check-Ergebnisse bleiben dabei erhalten. Der erste Lauf nach jeder Änderung von `flake.lock` baut ohne
   exakten Cache-Treffer und dauert entsprechend länger.
 - Alle Actions sind auf Commit-SHAs gepinnt. Dependabot
   ([`.github/dependabot.yml`](.github/dependabot.yml)) schlägt einmal pro Woche
@@ -896,7 +896,7 @@ Checks mit dem aktualisierten Lock aus. Die Job-Zusammenfassung zeigt, welche
 Inputs sich bewegt haben. Echte Updates laufen weiterhin über
 `nix-config-update` mit lokalem Preflight. Die Taps sind ausgenommen, weil nur
 der lokale Preflight gegen `/opt/homebrew` sie beurteilen kann; `nix-homebrew`
-selbst wird mit aktualisiert. GitHub deaktiviert geplante Workflows eines
+selbst wird mit aktualisiert. Auch hier wird macOS nur ausgewertet. GitHub deaktiviert geplante Workflows eines
 öffentlichen Repositorys nach 60 Tagen ohne Aktivität; dann im Actions-Tab
 wieder aktivieren.
 

@@ -33,12 +33,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: DeterminateSystems/determinate-nix-action@d807decd753207f0fad037e6bef17ded35c92b04 # v3.24.5
-      # In CI the homebrew-* tap trees are only linked into the system; no
-      # check reads a formula or cask. Whether new tap revisions suit the
-      # installed apps is decided by nix-config-preflight against the live
-      # /opt/homebrew, so moving them here would prove nothing. nix-homebrew
-      # stays included: the homebrew-preflight check patches and builds its
-      # Homebrew code.
+      # Whether new tap revisions suit the installed apps is decided by
+      # nix-config-preflight against the live /opt/homebrew, so moving the
+      # homebrew-* taps here would prove nothing. nix-homebrew stays included:
+      # its module is part of the evaluated darwin system.
       - name: Update every input except the Homebrew taps
         id: update
         run: |
