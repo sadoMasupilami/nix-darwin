@@ -78,9 +78,14 @@ write_fake "$fake_bin/stat" <<'EOF'
 set -euo pipefail
 [[ "$1" == -c && "$2" == '%X %n' ]] || exit 64
 shift 2
+# GNU xargs stops with 124 when a command returns 255.
+[[ -z "${FAKE_STAT_STATUS:-}" ]] || exit "$FAKE_STAT_STATUS"
+status=0
 for path in "$@"; do
+  if [[ "$path" == "${FAKE_VANISHED:-}" ]]; then status=1; continue; fi
   printf '%s %s\n' "$(awk -v path="$path" '$2 == path { print $1 }' "$FAKE_ATIMES")" "$path"
 done
+exit "$status"
 EOF
 
 # Records which protection roots exist at the moment of collection.
@@ -108,13 +113,15 @@ case "$*" in
 esac
 EOF
 
-# The real lockf is macOS-only; this one only reports a held lock on request.
+# The real lockf is macOS-only; this one checks that fd 9 is open and reports a
+# held lock (75) or another failure on request.
 write_fake "$fake_bin/lockf" <<'EOF'
 printf 'lockf' >>"$FAKE_COMMAND_LOG"
 printf ' <%s>' "$@" >>"$FAKE_COMMAND_LOG"
 printf '\n' >>"$FAKE_COMMAND_LOG"
 [[ "$*" == '-s -t 0 9' ]] || exit 64
-[[ "${FAKE_LOCK_BUSY:-0}" != 1 ]] || exit 75
+{ : >&9; } 2>/dev/null || exit 74
+exit "${FAKE_LOCK_STATUS:-0}"
 EOF
 
 now=$(date +%s)
@@ -204,11 +211,56 @@ assert_not_contains 'root ' "$log_file"
 : >"$log_file"
 mkdir -p "$roots_dir"
 ln -s /nix/store/bbbbbbbb-recent "$roots_dir/bbbbbbbb-recent"
-FAKE_LOCK_BUSY=1 FAKE_FREE_PERCENT=15 gc_recent >/dev/null 2>"$fixture/err"
+FAKE_LOCK_STATUS=75 FAKE_FREE_PERCENT=15 gc_recent >/dev/null 2>"$fixture/err"
 assert_contains 'another run is active' "$fixture/err"
 assert_not_contains 'nix-store' "$log_file"
 [[ -L "$roots_dir/bbbbbbbb-recent" ]] || fail 'overlapping run removed the active roots'
+
+# Any other lockf failure is an error, not a skipped run, and collects nothing.
+: >"$log_file"
+if FAKE_LOCK_STATUS=71 FAKE_FREE_PERCENT=15 gc_recent >/dev/null 2>"$fixture/err"; then
+  fail 'run without a working lock unexpectedly succeeded'
+fi
+assert_contains 'lockf failed with status 71' "$fixture/err"
+assert_not_contains 'nix-store' "$log_file"
+
+# Nor does a dry run touch the roots of an active run.
+FAKE_FREE_PERCENT=15 gc_recent --dry-run >/dev/null
+[[ -L "$roots_dir/bbbbbbbb-recent" ]] || fail 'dry run removed the active roots'
 rm -rf -- "$roots_dir"
+
+# A recent path that cannot be protected stops the run before the collection.
+write_fake "$fake_bin/ln" <<'EOF'
+exit 1
+EOF
+: >"$log_file"
+if FAKE_FREE_PERCENT=15 gc_recent >/dev/null 2>&1; then
+  fail 'run without protection roots unexpectedly succeeded'
+fi
+rm "$fake_bin/ln"
+assert_contains 'nix-store <--gc> <--print-dead>' "$log_file"
+assert_not_contains 'nix-store <--gc> <--quiet>' "$log_file"
+
+# The thresholds themselves: exactly 20% free is enough, exactly 5% is not yet
+# urgent.
+: >"$log_file"
+FAKE_FREE_PERCENT=20 gc_recent >"$fixture/out"
+[[ ! -s "$fixture/out" ]] || fail 'run at the start threshold did not stay idle'
+FAKE_FREE_PERCENT=5 gc_recent >"$fixture/out"
+assert_not_contains 'ignoring age protection' "$fixture/out"
+
+# A dead path may vanish between the listing and stat; the others stay
+# protected. Any other xargs failure must not pass as "nothing is recent".
+printf '%s /nix/store/dddddddd-vanished\n' "$now" >>"$fixture/atimes"
+: >"$log_file"
+FAKE_VANISHED=/nix/store/dddddddd-vanished FAKE_FREE_PERCENT=15 gc_recent >"$fixture/out"
+assert_matches 'sparing +1 of +3 unreachable paths' "$fixture/out"
+assert_contains 'root bbbbbbbb-recent' "$log_file"
+: >"$log_file"
+if FAKE_STAT_STATUS=255 FAKE_FREE_PERCENT=15 gc_recent >/dev/null 2>&1; then
+  fail 'run without registration times unexpectedly succeeded'
+fi
+assert_not_contains 'nix-store <--gc> <--quiet>' "$log_file"
 
 # No dead paths: nothing to stat, nothing to protect.
 : >"$log_file"
