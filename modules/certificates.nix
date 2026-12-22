@@ -81,12 +81,15 @@ let
       fi
 
       mkdir "$work/system" "$work/login"
+      # find-certificate -a succeeds on a keychain without certificates, so a
+      # failure is a read error. Going on would publish bundles that lost the
+      # CAs of that keychain; errexit gives up instead.
       /usr/bin/security find-certificate -a -p \
-        /Library/Keychains/System.keychain > "$work/system.pem" 2>/dev/null || true
+        /Library/Keychains/System.keychain > "$work/system.pem"
       : > "$work/login.pem"
-      if [ -n "$login_keychain" ]; then
+      if [ -n "$login_keychain" ] && [ -e "$login_keychain" ]; then
         /usr/bin/security find-certificate -a -p \
-          "$login_keychain" > "$work/login.pem" 2>/dev/null || true
+          "$login_keychain" > "$work/login.pem"
       fi
 
       # One file per certificate, so each can be checked on its own.
