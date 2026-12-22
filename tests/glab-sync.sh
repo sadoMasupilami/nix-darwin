@@ -154,6 +154,22 @@ git -C "$infer/sub/lib" remote add origin https://gitlab.example.test/top/team/s
 assert_contains "glab-sync: top/team → $infer" "$fixture/out"
 assert_contains 'glab host=gitlab.example.test <api> <--paginate> <groups/top%2Fteam/projects?' "$log_file"
 
+# The folder may be spelled in another case than the GitLab group as long as
+# both names lead to it, as on a case-insensitive macOS volume. The symlink
+# stands in for that; without it the group would be cloned a second time.
+infer="$fixture/infer-case/Top/team"
+mkdir -p "$infer"
+git init --quiet "$infer/app"
+git -C "$infer/app" remote add origin https://gitlab.example.test/top/team/app.git
+if [[ ! -e "$fixture/infer-case/top" ]]; then
+  if (cd "$infer" && glab_sync >"$fixture/out" 2>"$fixture/err"); then
+    fail 'a folder that only looks like the group was used to infer it'
+  fi
+  ln -s Top "$fixture/infer-case/top"
+fi
+(cd "$infer" && glab_sync >"$fixture/out" 2>"$fixture/err") || fail 'a different case prevented inferring the group'
+assert_contains 'glab-sync: top/team → ' "$fixture/out"
+
 # A clone's working tree is never searched: a nested clone inside a clone
 # whose own origin does not match is not used to infer the group.
 infer="$fixture/infer-nested/top/team"
