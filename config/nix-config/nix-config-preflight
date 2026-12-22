@@ -28,7 +28,17 @@ while (( $# )); do
   esac
 done
 tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/nix-config-preflight.XXXXXX")
-trap 'rm -rf -- "$tmp_dir"' EXIT
+approval_pending=false
+# Exit 3 means a pending cleanup approval. A failing command ends the script
+# with its own status through set -e, so a 3 from anywhere else becomes 2.
+on_exit() {
+  local status=$?
+  rm -rf -- "$tmp_dir"
+  if (( status == 3 )) && [[ "$approval_pending" == false ]]; then
+    exit 2
+  fi
+}
+trap on_exit EXIT
 if [[ -z "$flake_ref" ]]; then
   flake_ref=$(nix_config_snapshot "$repo" "$tmp_dir/source")
 fi
@@ -236,7 +246,6 @@ case "$bundle_status" in
     ;;
   *)
     printf 'error: Brewfile dependency check failed with exit status %s\n' "$bundle_status" >&2
-    # Not brew's own status: exit 3 means a pending cleanup approval.
     exit 2
     ;;
 esac
@@ -275,6 +284,7 @@ case "$cleanup_status" in
       [[ "$script_dir" == /nix/store/* ]] || apply_helper="$script_dir/nix-config-apply"
       printf 'error: cleanup requires explicit approval of the list above.\n' >&2
       printf 'After review, run: %q --accept-zap %s\n' "$apply_helper" "$approval_hash" >&2
+      approval_pending=true
       exit 3
     fi
     printf 'The displayed cleanup list was explicitly accepted for this snapshot.\n'

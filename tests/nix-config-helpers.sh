@@ -165,6 +165,8 @@ fi
 if [[ " $* " == *' build '* ]] && [[ " $* " == *'#darwinConfigurations.macos.system '* ]]; then
   printf '%s\n' "$FAKE_DARWIN_SYSTEM_OUT"
 fi
+
+if [[ " $* " == *' switch '* ]]; then exit "${FAKE_SWITCH_STATUS:-0}"; fi
 EOF
 
 # Like nix-darwin's activate: `env -i` in the first line clears the
@@ -537,6 +539,37 @@ assert_contains 'system profile is unchanged' "$fixture/check.err"
 assert_contains 'activate checkActivation=1' "$log_file"
 assert_not_contains '<switch>' "$log_file"
 [[ -z "$(ls -A "$fixture/tmp")" ]] || fail 'apply left temporary files behind'
+
+# Exit 3 is reserved for a pending cleanup approval, so neither the activation
+# check, the switch nor a failing brew may pass its own 3 on.
+reset
+printf '3\n' >"$fixture/activate-status"
+apply_status=0
+NIX_CONFIG_TEST_SYSTEM=Darwin \
+  "$apply" >/dev/null 2>"$fixture/check.err" || apply_status=$?
+[[ "$apply_status" == 2 ]] || fail "activation check status 3 returned $apply_status instead of 2"
+assert_contains 'system profile is unchanged' "$fixture/check.err"
+assert_not_contains '<switch>' "$log_file"
+for system in Darwin Linux; do
+  reset
+  apply_status=0
+  FAKE_SWITCH_STATUS=3 NIX_CONFIG_TEST_SYSTEM=$system \
+    "$apply" --gc >/dev/null 2>&1 || apply_status=$?
+  [[ "$apply_status" == 2 ]] || fail "$system switch status 3 returned $apply_status instead of 2"
+  assert_contains '<switch>' "$log_file"
+  assert_not_contains 'nix-collect-garbage' "$log_file"
+done
+for failure in FAKE_BREW_VERSION_STATUS FAKE_BREW_TAP_CHECK_STATUS FAKE_BREW_CASK_LIST_STATUS \
+  FAKE_BREW_CHECK_STATUS FAKE_BREW_CLEANUP_STATUS; do
+  reset
+  update_status=0
+  env "$failure=3" NIX_CONFIG_TEST_SYSTEM=Darwin \
+    "$update" homebrew >/dev/null 2>"$fixture/update.err" || update_status=$?
+  [[ "$update_status" == 2 ]] || fail "$failure=3 returned $update_status instead of 2"
+  assert_contains 'preflight failed' "$fixture/update.err"
+  assert_not_contains '--accept-zap' "$fixture/update.err"
+done
+[[ -z "$(ls -A "$fixture/tmp")" ]] || fail 'a failed run left temporary files behind'
 
 # activate must still start with the `env -i` line the check mode relies on.
 reset

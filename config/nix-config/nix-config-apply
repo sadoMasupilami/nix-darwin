@@ -19,7 +19,18 @@ while (( $# )); do
   esac
 done
 work_dir=$(mktemp -d "${TMPDIR:-/tmp}/nix-config-apply.XXXXXX")
-trap 'rm -rf -- "$work_dir"' EXIT
+preflight_passed=false
+# Only the preflight may end apply with 3 (pending cleanup approval, nothing
+# changed). The activation check and the switch end it with their own status,
+# where a 3 would claim that by mistake.
+on_exit() {
+  local status=$?
+  rm -rf -- "$work_dir"
+  if (( status == 3 )) && [[ "$preflight_passed" == true ]]; then
+    exit 2
+  fi
+}
+trap on_exit EXIT
 flake_ref=$(nix_config_snapshot "$repo" "$work_dir/source")
 ulimit -n 65536 2>/dev/null || true
 cd -- "$repo"
@@ -29,6 +40,7 @@ if [[ -n "$accept_zap" ]]; then
   preflight_args+=(--accept-zap "$accept_zap")
 fi
 "$script_dir/nix-config-preflight" "${preflight_args[@]}"
+preflight_passed=true
 
 system_name=$(uname -s)
 homebrew_prefix=/opt/homebrew
