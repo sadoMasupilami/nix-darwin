@@ -119,9 +119,8 @@ fi
 
 # A symlink into the store below gcroots keeps the path and its references
 # alive, which also protects the dependencies of recent paths.
-while IFS= read -r path; do
-  ln -s -- "$path" "$roots_dir/${path##*/}"
-done <"$tmp/recent"
+# xargs passes many paths to one ln: a large update can leave tens of thousands.
+tr '\n' '\0' <"$tmp/recent" | xargs -0 -r ln -s -t "$roots_dir" --
 
 # --quiet keeps the per-path 'deleting' lines out of the log.
 nix-store --gc --quiet
