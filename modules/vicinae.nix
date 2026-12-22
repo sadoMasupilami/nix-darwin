@@ -30,7 +30,8 @@ in
   # Add nix.json to the imports of settings.json. Vicinae writes the file as
   # JSON behind a header of // comment lines, which are dropped before jq
   # parses it; Vicinae restores the header on its next write. A file that
-  # does not parse is left alone with a warning instead of failing activation.
+  # does not parse, or whose imports are not a list, is left alone with a warning
+  # instead of failing activation.
   home.activation.importVicinaeNixConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
     vicinae_settings="${configDir}/settings.json"
 
@@ -47,8 +48,9 @@ in
         run mkdir -p "${configDir}"
         printf '{\n  "imports": ["nix.json"]\n}\n' > "$vicinae_settings"
       fi
-    elif ! vicinae_settings_json | ${pkgs.jq}/bin/jq empty 2>/dev/null; then
-      warnEcho "Cannot parse $vicinae_settings; add \"nix.json\" to its imports by hand"
+    elif ! vicinae_settings_json \
+      | ${pkgs.jq}/bin/jq -e '(.imports // []) | type == "array"' >/dev/null 2>&1; then
+      warnEcho "Cannot read the imports of $vicinae_settings; add \"nix.json\" to its imports by hand"
     elif ! vicinae_settings_json \
       | ${pkgs.jq}/bin/jq -e '(.imports // []) | index("nix.json") != null' >/dev/null; then
       if [[ -v DRY_RUN ]]; then
