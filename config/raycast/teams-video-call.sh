@@ -171,7 +171,14 @@ TEAMS_QUERY="$QUERY" awk '
   function skip(line) {
     printf "teams-people.csv:%d: Zeile übersprungen (erwartet: name,email,tenantId)\n", line > "/dev/stderr"
   }
-  BEGIN { count = 0; query = tolower(ENVIRON["TEAMS_QUERY"]) }
+  # tolower() only knows ASCII in the C locale, which macOS gives GUI apps, so
+  # "özlem" would not find "Özlem". Maps the usual capitals here by itself.
+  function fold(text,    pairs, i, n) {
+    n = split("Ä ä Ö ö Ü ü É é Č č Ć ć Đ đ Š š Ž ž", pairs, " ")
+    for (i = 1; i < n; i += 2) gsub(pairs[i], pairs[i + 1], text)
+    return tolower(text)
+  }
+  BEGIN { count = 0; query = fold(ENVIRON["TEAMS_QUERY"]) }
   $0 ~ /^[[:space:]]*(#|$)/ { next }
   {
     split("", fields)
@@ -188,7 +195,7 @@ TEAMS_QUERY="$QUERY" awk '
     # The documented column names may be kept as a header line.
     if (tolower(name) == "name" && tolower(email) == "email" && tolower(tenant) == "tenantid") next
     if (name == "" || tenant == "" || email !~ /^[^@[:space:]]+@[^@[:space:]]+$/) { skip(NR); next }
-    searchable = tolower(name " " email)
+    searchable = fold(name " " email)
     if (query == "" || index(searchable, query) > 0) {
       count++
       print count "\t" name " — " email "\t" name "\t" email "\t" tenant
