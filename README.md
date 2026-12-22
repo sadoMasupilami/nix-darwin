@@ -597,7 +597,9 @@ git config --show-origin --get user.email
   Shell-Funktion entsteht beim Build statt bei jedem Shell-Start. kubectx und
   kubens sind entfernt: `switch` wechselt den Kontext, `switch ns` den
   Namespace.
-- Die zsh-History speichert Befehle mit führendem Leerzeichen nicht.
+- Die zsh-History speichert Befehle mit führendem Leerzeichen nicht. Jedes
+  Terminal hängt seine Befehle beim Schließen an `~/.zsh_history` an; andere
+  offene Terminals sehen sie nicht, neu geöffnete schon.
 - macOS: `ifconfig`, `netstat`, `ping`, `traceroute`, `hostname`, `whois` und
   `logger` sind wieder Apples Versionen; aus GNU inetutils ist nur `telnet`
   installiert. Linux behält die vollständigen inetutils.
