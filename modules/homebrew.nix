@@ -166,12 +166,7 @@ in
       # Minutes and Muesli both record meetings on-device; Muesli also covers
       # dictation. qwen-meeting does not record, it re-transcribes existing
       # recordings into ~/Documents/Muesli-Transcripts.
-      {
-        name = "silverstein/tap/minutes";
-        # Homebrew 6.0.20 batches plain casks with formulae and resolves this
-        # shared name as a formula. Per-cask args retain the --cask path.
-        args.appdir = "/Applications";
-      }
+      "silverstein/tap/minutes"
       "visual-studio-code"
       "slack"
       "tigervnc"

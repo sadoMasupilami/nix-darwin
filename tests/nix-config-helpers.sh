@@ -147,7 +147,7 @@ if [[ " $* " == *' eval '* ]]; then
     [[ "$mode" != empty ]] || exit 0
     [[ "$mode" == missing-header ]] || printf '%s\n' '# Created by `nix-darwin`'"'"'s `homebrew` module'
     [[ "$mode" == missing-chatgpt ]] || printf '%s\n' 'cask "chatgpt", trusted: true'
-    [[ "$mode" == missing-minutes ]] || printf '%s\n' 'cask "silverstein/tap/minutes", args: { appdir: "/Applications" }, trusted: true'
+    [[ "$mode" == missing-minutes ]] || printf '%s\n' 'cask "silverstein/tap/minutes", trusted: true'
     [[ "$mode" != nix-owned-mas ]] || printf '%s\n' 'brew "mas"'
   fi
 fi
