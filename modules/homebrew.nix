@@ -98,30 +98,17 @@ in
     ];
 
     # mas and docker-credential-helpers are supplied by Nix system packages.
-    # Ollama's formula dependencies are listed explicitly as well. Bundle's
-    # cleanup keeps them on its own since Homebrew 7.0.16, but only a declared
-    # formula is upgraded to the locked version on every activation; an
-    # undeclared dependency waits until Ollama itself is upgraded.
+    # Ollama's dependencies are deliberately not listed: Bundle's cleanup keeps
+    # them on its own, and they are upgraded when Ollama needs it.
     brews = [
       # Provides `azd`. Core aliases `azd` to this formula, and Bundle upgrades
       # by short name, so a tap formula of that name would be rebuilt from the
       # core alias' source on every upgrade.
       "azure-dev"
-      "ca-certificates"
       # HashiCorp's prebuilt binary. nixpkgs' terraform is unfree and so
       # would be compiled locally; modules/packages.nix keeps it on Linux.
       "hashicorp/tap/terraform"
-      "lz4"
-      "mlx"
-      "mlx-c"
-      "mpdecimal"
       "ollama"
-      "openssl@4"
-      "python@3.15"
-      "readline"
-      "sqlite"
-      "xz"
-      "zstd"
     ];
 
     casks = [
