@@ -54,15 +54,19 @@ in
       istioctl
       dive
       kind
-      ffmpeg
       ripgrep
     ]
-    ++ lib.optionals isDarwin [ inetutilsTelnet ]
+    ++ lib.optionals isDarwin [
+      ffmpeg
+      inetutilsTelnet
+    ]
     # HashiCorp's prebuilt terraform: from Homebrew on macOS
     # (modules/homebrew.nix), on Linux from the same tap formula. nixpkgs only
     # builds this unfree package from source.
     ++ lib.optionals (!isDarwin) [
       (callPackage ../packages/terraform-bin { formula = "${hashicorpTap}/Formula/terraform.rb"; })
+      # Without ffplay, which would pull in SDL and a graphics stack.
+      ffmpeg-headless
       inetutils
       unixtools.ifconfig
       unixtools.netstat
