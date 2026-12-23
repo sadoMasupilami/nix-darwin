@@ -123,7 +123,7 @@ require_brewfile_entry() {
 
 # These applications are an explicit retention boundary for the approved zap.
 require_brewfile_entry 'cask "chatgpt", trusted: true'
-require_brewfile_entry 'cask "silverstein/tap/minutes", args: { appdir: "/Applications" }, trusted: true'
+require_brewfile_entry 'cask "silverstein/tap/minutes", trusted: true'
 
 if grep -Eq '^brew "(mas|docker-credential-helper)"' "$brewfile"; then
   printf 'error: Nix-owned tools must not also be declared as Homebrew formulae\n' >&2

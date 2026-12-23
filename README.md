@@ -210,9 +210,7 @@ nix-config-apply [--gc] [--accept-zap HASH]
   Receipts, damit Alias-Konflikte vor der Aktivierung auffallen. `azd` kommt
   aus der Core-Formel `azure-dev`: Core definiert `azd` als Alias dafür, und
   Bundle aktualisiert über den Kurznamen, sodass eine gleichnamige Tap-Formel
-  bei jedem Upgrade aus dem Core-Quellcode gebaut würde. Minutes verwendet
-  wegen des gleichnamigen Formula-Eintrags einen separaten
-  Cask-Installationspfad.
+  bei jedem Upgrade aus dem Core-Quellcode gebaut würde.
 - Exitcodes des Preflights: 0 bestanden, 3 Bereinigung braucht eine Freigabe,
   jeder andere Wert ist ein Fehler. Stürzt Homebrew mit Status 1 ab, meldet der
   Preflight das als Fehler (Exitcode 2) und gibt keinen Freigabe-Hash aus.
