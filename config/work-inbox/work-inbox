@@ -95,8 +95,8 @@ report_failure() {
     >"$work/parts/failure-$1.json"
 }
 
-# glab sends a token from these variables to every host it is pointed at, so a
-# token for one instance would leak to the others. Only stored logins count.
+# glab prefers a token from these variables on every configured host, so a token
+# for one instance would leak to the others. Only stored logins count.
 unset GITLAB_TOKEN GITLAB_ACCESS_TOKEN OAUTH_TOKEN
 export GLAB_CHECK_UPDATE=false GH_NO_UPDATE_NOTIFIER=1 GH_PROMPT_DISABLED=1
 
@@ -148,13 +148,9 @@ glab_config() {
   done
 }
 
-# Starts one background job per host, except for GitLab hosts with an OAuth
-# login. Their tokens expire after two hours; glab then rewrites its whole
-# config without a lock, so two calls at once could lose a login. These hosts
-# take turns in a single job.
+# These two start one background job per host.
 ask_all_gitlab() {
-  local config hosts host oauth id=0
-  local -a in_turn=()
+  local config hosts host id=0
   config=$(glab_config)
   if [[ ! -f "$config" ]]; then
     report_failure GitLab 'not logged in, run: glab auth login'
@@ -165,7 +161,7 @@ ask_all_gitlab() {
     to_entries[]
     | (.value // {}) as $host
     | select(.key != "gitlab.com" or ([$host.token, $host.user, $host.use_keyring] | any(. != null and . != "")))
-    | "\(.key) \($host.is_oauth2 | tostring)"'); then
+    | .key'); then
     report_failure GitLab "cannot read $config"
     return
   fi
@@ -173,23 +169,10 @@ ask_all_gitlab() {
     report_failure GitLab 'not logged in, run: glab auth login'
     return
   fi
-  while read -r host oauth; do
+  while read -r host; do
     id=$((id + 1))
-    if [[ "$oauth" == true ]]; then
-      in_turn+=("$id" "$host")
-    else
-      ask_gitlab "gitlab-$id" "$host" &
-    fi
+    ask_gitlab "gitlab-$id" "$host" &
   done <<<"$hosts"
-  if (( ${#in_turn[@]} )); then
-    {
-      set -- "${in_turn[@]}"
-      while (( $# )); do
-        ask_gitlab "gitlab-$1" "$2"
-        shift 2
-      done
-    } &
-  fi
 }
 
 ask_all_github() {

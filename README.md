@@ -653,16 +653,14 @@ work-inbox -d DIR   # Clones unter DIR suchen, mehrfach möglich
 
 - Gefragt wird jeder Host, bei dem `glab` oder `gh` angemeldet ist; Hostnamen
   stehen nur in deren Konfiguration, nicht im Repository. `GITLAB_TOKEN` und
-  seine Varianten werden ignoriert, weil `glab` sie an jeden Host schicken würde.
+  seine Varianten werden ignoriert, weil `glab` sie an jeden Host in seiner
+  Konfiguration schicken würde.
 - Der Befehl liest nur. Er holt auch keine Commits: „nicht gepusht“ bezieht sich
   auf den letzten Fetch. Branches, deren Upstream gelöscht wurde, gelten als
   gemergt.
 - Antwortet ein Host nicht innerhalb von 20 Sekunden (`WORK_INBOX_TIMEOUT`) oder
   fehlt die Anmeldung, steht das auf stderr. Der Rest erscheint trotzdem, der
   Exitcode ist dann 1.
-- Hosts mit OAuth-Anmeldung fragt das Skript nacheinander ab. `glab` schreibt
-  beim Erneuern eines Tokens seine ganze Konfiguration ohne Sperre neu;
-  gleichzeitige Aufrufe könnten eine Anmeldung verlieren.
 - Clones sucht es ohne `-d` bis zu 7 Ebenen unter `$HOME` und `~/.config`, ohne
   andere versteckte Ordner und ohne `~/Library`. Bei einem Clone gibt `-i` den
   Pfad aus, statt etwas zu öffnen.

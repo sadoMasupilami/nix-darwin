@@ -118,8 +118,8 @@ cat >"$glab_config" <<'EOF'
   "hosts": {
     "gitlab.com": { "token": null, "api_protocol": "https" },
     "one.example.test": { "token": "x", "user": "me" },
-    "two.example.test": { "token": "x", "user": "me", "is_oauth2": "true" },
-    "three.example.test": { "token": "x", "user": "me", "is_oauth2": "true" }
+    "two.example.test": { "token": "x", "user": "me" },
+    "three.example.test": { "token": "x", "user": "me" }
   }
 }
 EOF
@@ -284,27 +284,6 @@ assert_not_contains 'g/p!13' "$fixture/out"
 assert_contains '6 more waiting on others, -a shows them' "$fixture/out"
 if grep -q $'\x1b' "$fixture/out"; then fail 'escape sequences in piped output'; fi
 
-# --- Hosts with OAuth logins take turns --------------------------------------
-
-# glab rewrites its config when it refreshes such a token. A lock directory
-# shows whether two of these hosts were ever asked at the same time.
-for host in two three; do
-  for call in graphql issues; do
-    cat >"$answers/$host.example.test.$call.sh" <<'EOS'
-mkdir "$FAKE_ANSWERS/lock" || { echo overlap >>"$FAKE_COMMAND_LOG"; exit 1; }
-sleep 0.2
-rmdir "$FAKE_ANSWERS/lock"
-cat "$answer.json"
-EOS
-  done
-done
-: >"$log_file"
-work_inbox -j >"$fixture/out" 2>"$fixture/err" || fail "OAuth hosts failed: $(cat "$fixture/err")"
-assert_not_contains overlap "$log_file"
-assert_contains 'glab two.example.test issues' "$log_file"
-assert_contains 'glab three.example.test issues' "$log_file"
-reset_answers
-
 # --- Failures leave the rest intact -----------------------------------------
 
 expect_failure() {
@@ -427,13 +406,14 @@ EOF
 diff -u "$fixture/expected" "$fixture/summary" || fail 'unexpected local clones'
 assert_equals "$index_before" "$(cksum "$HOME/work/clean/.git/index")" 'the index of a clone'
 
-# -d replaces the default folders; a broken clone is named.
+# -d replaces the default folders; a broken clone is named with Git's own words,
+# which differ between versions.
 mkdir -p "$fixture/elsewhere/broken"
 echo 'gitdir: /nowhere' >"$fixture/elsewhere/broken/.git"
 expect_failure -j -d "$fixture/elsewhere" -d "$HOME/work/group/dirty"
 # shellcheck disable=SC2088 # the literal text of the reference
 assert_equals '~/work/group/dirty' "$(jq -r '.items[] | select(.kind == "local").ref' "$fixture/out")" 'clones below -d'
-assert_contains "⚠ $fixture/elsewhere/broken: fatal: not a git repository" "$fixture/err"
+assert_contains "⚠ $fixture/elsewhere/broken: fatal: " "$fixture/err"
 
 # --- Picking ----------------------------------------------------------------
 
