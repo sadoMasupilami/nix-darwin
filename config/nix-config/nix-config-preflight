@@ -52,11 +52,22 @@ if [[ "${NIX_CONFIG_TESTING:-0}" == 1 ]]; then
   taps_dir=${NIX_CONFIG_TEST_TAPS_DIR:-$taps_dir}
 fi
 
+# Information only: whatever happens in there, the checks, the approval hash and
+# the exit status stay the same. Only Ctrl-C still ends the run.
+show_changes() {
+  local changes_status=0
+  "$BASH" "$script_dir/nix-config-changes" "$flake_ref" "$@" </dev/null || changes_status=$?
+  if (( changes_status == 130 )); then
+    exit 130
+  fi
+}
+
 printf 'Checking the root flake...\n'
 # The snapshot includes tracked local changes without unrelated untracked data.
 nix flake check --no-update-lock-file "$flake_ref"
 
 if [[ "$system_name" != Darwin ]]; then
+  show_changes
   printf 'Homebrew checks skipped on %s.\n' "$system_name"
   exit 0
 fi
@@ -249,6 +260,8 @@ case "$bundle_status" in
     exit 2
     ;;
 esac
+
+show_changes "$brew_bin" "$brewfile"
 
 printf 'Previewing the zap cleanup (read-only; no --force)...\n'
 cleanup_status=0
