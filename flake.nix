@@ -197,8 +197,7 @@
           ''
             cd "$src"
             mypy --strict --cache-dir="$TMPDIR/mypy" \
-              config/qwen-meeting/runtime/fetch-models.py \
-              config/meeting-protokoll/meeting_protokoll.py tests/*.py
+              config/qwen-meeting/runtime/fetch-models.py tests/*.py
             touch "$out"
           '';
 
@@ -338,20 +337,6 @@
             touch "$out"
           '';
 
-      # Pure Python against a stand-in for Ollama on a loopback port, so it
-      # runs on both systems although only macOS installs the command.
-      mkMeetingProtokollTests =
-        pkgs:
-        pkgs.runCommand "meeting-protokoll-tests"
-          {
-            nativeBuildInputs = [ pkgs.python313 ];
-            src = self;
-          }
-          ''
-            PYTHONDONTWRITEBYTECODE=1 python3 "$src/tests/meeting_protokoll_test.py"
-            touch "$out"
-          '';
-
       # Runs the usage-meter tests and validates both linked mods with the
       # nixpkgs Claude Code, so a claude-code-playground pin update is
       # validated too. Reviewing the new hooks stays a manual step. The test
@@ -416,7 +401,6 @@
               extraSpecialArgs = homeSpecialArgs machineConfig.darwin;
               users.${username}.imports = sharedHomeModules ++ [
                 ./modules/local-private-tools.nix
-                ./modules/meeting-protokoll.nix
                 ./modules/vicinae.nix
               ];
             };
@@ -503,7 +487,6 @@
           formatting = mkFormattingCheck darwinPkgs;
           homebrew-preflight = homebrewPreflight;
           local-private-tools = mkLocalToolsCheck darwinPkgs;
-          meeting-protokoll = mkMeetingProtokollTests darwinPkgs;
           qwen-meeting-runtime = self.packages.${darwinSystem}.qwen-meeting-runtime;
           nix-config-helpers = mkHelperTests darwinPkgs;
           nix-lint = mkNixLint darwinPkgs;
@@ -514,7 +497,6 @@
           activation-scripts = mkActivationScriptTests linuxPkgs;
           evaluation = mkEvaluationCheck linuxPkgs;
           linux-home-manager = linuxHomeConfiguration.activationPackage;
-          meeting-protokoll = mkMeetingProtokollTests linuxPkgs;
           formatting = mkFormattingCheck linuxPkgs;
           nix-config-helpers = mkHelperTests linuxPkgs;
           nix-lint = mkNixLint linuxPkgs;

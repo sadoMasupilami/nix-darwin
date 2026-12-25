@@ -44,7 +44,7 @@ Wo ein Modul eingebunden wird:
 | --- | --- |
 | [`darwin.nix`](darwin.nix) (nur macOS, System) | `system`, `nix-settings`, `nix-gc`, `macos-defaults`, `homebrew`, `certificates` |
 | [`home.nix`](home.nix) (macOS und Linux, Benutzer) | `claude`, `claude-mods`, `glab-sync`, `nix-config-helpers`, `nix-index`, `packages`, `pi`, `shell`, `ssh` |
-| [`flake.nix`](flake.nix), nur macOS-Benutzer | `local-private-tools`, `meeting-protokoll`, `vicinae` |
+| [`flake.nix`](flake.nix), nur macOS-Benutzer | `local-private-tools`, `vicinae` |
 | [`flake.nix`](flake.nix), nur Linux-Benutzer | `home-manager-base`, `linux-gc` |
 
 Ein neues Werkzeug für beide Plattformen kommt nach
@@ -743,40 +743,6 @@ einem Hinweis abgelehnt und nicht automatisch umgestellt. Das verwaltete
 Vokabular liegt in
 [`config/qwen-meeting/context.txt`](config/qwen-meeting/context.txt).
 
-### Protokoll aus dem Transkript
-
-`meeting-protokoll` macht aus einem fertigen Transkript ein Protokoll mit
-Zusammenfassung, Entscheidungen, Aufgaben (Person, Termin), offenen Fragen und
-Themen, jeweils mit der Zeit in der Aufnahme. Das Modell läuft im Ollama auf
-diesem Mac und muss einmal geladen werden:
-
-```bash
-ollama pull qwen3.6:27b
-meeting-protokoll                                  # neuestes Transkript
-meeting-protokoll ~/Documents/Muesli-Transcripts/ORDNER
-meeting-protokoll --model NAME --force             # anderes Modell, Datei ersetzen
-```
-
-Das Ergebnis liegt als `NAME.protokoll.md` (Modus `0600`) neben dem Transkript.
-Ein vorhandenes Protokoll bleibt ohne `--force` stehen. `--copy` und `--no-open`
-wirken wie bei `qwen-meeting`; auch hier erscheint kein Inhalt im Terminal.
-
-- **Datenschutz:** Das Transkript geht nur an eine Loopback-Adresse, ohne Proxy
-  und ohne Weiterleitungen. Cloud-Modelle lehnt der Befehl ab, weil Ollama sie
-  an ollama.com weiterreicht. Nur `--nas` nutzt das Modell auf dem NAS (siehe
-  [`modules/pi.nix`](modules/pi.nix)); das Transkript geht dann unverschlüsselt
-  durchs Heimnetz, und nur an eine private Adresse.
-- **Lange Transkripte** wertet der Befehl in Abschnitten von rund zehn Minuten
-  aus und führt sie dann zusammen. Scheitert ein Abschnitt, teilt er ihn
-  weiter; was trotzdem fehlt, steht mit Zeitangabe im Protokoll und der Befehl
-  endet mit Exitcode 8.
-- **Belege:** Das Modell nennt nur Zeilennummern, die Zeiten setzt das Skript
-  ein. Namen und Termine, die so nicht im Transkript vorkommen, tragen ein
-  `(?)`. Das Transkript kennt keine Sprecher: Sagt jemand nur „ich mache das“,
-  bleibt die Person offen.
-- **Modell:** `qwen3.6:27b` (17 GB) lässt auf 36 GB Speicher Platz für andere
-  Apps. `MEETING_PROTOKOLL_MODEL` ändert den Standard.
-
 ## Raycast, Vicinae, SuperCmd und Teams
 
 Der Teams-Aufruf ist ein Raycast-Script-Command und läuft unverändert auch in
@@ -851,14 +817,11 @@ meldet alle defekten Derivations in einem Lauf. Einzelne Checks:
 
 - Auf beiden Systemen: `evaluation`, `formatting` (nixfmt), `nix-lint` (statix
   und deadnix über alle `.nix`-Dateien), `python-types` (`mypy --strict` für
-  `config/qwen-meeting/runtime/fetch-models.py`,
-  `config/meeting-protokoll/meeting_protokoll.py` und `tests/*.py`; neue
+  `config/qwen-meeting/runtime/fetch-models.py` und `tests/*.py`; neue
   Python-Tests müssen das bestehen), `shell` (shellcheck ab Schweregrad
   `warning` für alle bash- und sh-Skripte unter `config/`, `tests/` und
   `.github/hooks/`, `zsh -n` für zsh-Skripte, mit denselben Regeln wie der
-  pre-commit-Hook; meldet alle Fehler eines Laufs), `meeting-protokoll`
-  (`tests/meeting_protokoll_test.py`, gegen ein nachgebautes Ollama) und
-  `nix-config-helpers` (die
+  pre-commit-Hook; meldet alle Fehler eines Laufs) und `nix-config-helpers` (die
   Testskripte `nix-config-helpers.sh`, `nix-gc-recent.sh`, `glab-sync.sh` und
   `ssh-config-reconcile.sh`).
 - Nur Apple Silicon: `darwin` (das komplette System), `homebrew-preflight`,
