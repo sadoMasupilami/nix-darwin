@@ -1,0 +1,50 @@
+# Pull requests and issues of the logged-in user on one GitHub host.
+query {
+  viewer { login }
+  review: search(type: ISSUE, first: 50, query: "is:open is:pr archived:false review-requested:@me") { ...pullRequests }
+  authored: search(type: ISSUE, first: 50, query: "is:open is:pr archived:false author:@me") { ...pullRequests }
+  assigned: search(type: ISSUE, first: 50, query: "is:open is:pr archived:false assignee:@me") { ...pullRequests }
+  issues: search(type: ISSUE, first: 50, query: "is:open is:issue archived:false assignee:@me") {
+    pageInfo { hasNextPage }
+    nodes {
+      ... on Issue {
+        number
+        title
+        url
+        updatedAt
+        author { login }
+        repository { nameWithOwner }
+      }
+    }
+  }
+}
+
+fragment pullRequests on SearchResultItemConnection {
+  pageInfo { hasNextPage }
+  nodes {
+    ... on PullRequest {
+      number
+      title
+      url
+      updatedAt
+      isDraft
+      isInMergeQueue
+      mergeable
+      mergeStateStatus
+      reviewDecision
+      author { login }
+      autoMergeRequest { enabledAt }
+      repository { nameWithOwner viewerPermission }
+      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+      latestReviews(first: 20) { nodes { state } }
+      reviewRequests(first: 20) {
+        nodes {
+          requestedReviewer {
+            ... on User { login }
+          }
+        }
+      }
+      reviewThreads(first: 100) { nodes { isResolved } }
+    }
+  }
+}

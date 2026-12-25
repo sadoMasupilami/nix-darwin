@@ -1,0 +1,375 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+# Lists what is waiting for you, most urgent first: requested reviews, own
+# merge and pull requests that need work or only a merge, assigned issues, and
+# local clones with uncommitted or unpushed changes.
+#
+# Every GitLab host glab is logged in to and every GitHub host gh is logged in
+# to is asked with that login. Nothing is changed, neither there nor in the
+# clones, which are not fetched either: "unpushed" compares with the last fetch.
+#
+# usage: work-inbox [-a] [-i | -j] [-d DIR]...
+#   -a      also list own requests that wait on others
+#   -i      pick entries with fzf and open them in the browser; for a clone,
+#           its path is printed instead
+#   -j      print JSON
+#   -d DIR  look for clones below DIR (repeatable) instead of $HOME and
+#           ~/.config
+#
+# A host that does not answer is named on stderr and the rest is still shown.
+# Exit status: 0 if every source answered, 1 if one did not, 2 for bad usage.
+#
+# WORK_INBOX_TIMEOUT: seconds each call may take (default 20).
+
+usage() {
+  echo 'usage: work-inbox [-a] [-i | -j] [-d DIR]...' >&2
+  exit 2
+}
+
+all=false
+mode=list
+roots=()
+while getopts ':aijd:h' opt; do
+  case "$opt" in
+    a) all=true ;;
+    i | j)
+      [[ "$mode" == list || "$mode" == "$opt" ]] || usage
+      mode=$opt
+      ;;
+    d)
+      if ! root=$(cd -- "$OPTARG" 2>/dev/null && pwd -P); then
+        echo "work-inbox: no such directory: $OPTARG" >&2
+        exit 2
+      fi
+      roots+=("$root")
+      ;;
+    *) usage ;;
+  esac
+done
+shift $((OPTIND - 1))
+[[ $# -eq 0 ]] || usage
+if (( ${#roots[@]} == 0 )); then
+  roots=("$HOME")
+  # Globs skip hidden folders, so ~/.config is searched on its own.
+  [[ -d "$HOME/.config" ]] && roots+=("$HOME/.config")
+fi
+
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+seconds=${WORK_INBOX_TIMEOUT:-20}
+work=$(mktemp -d "${TMPDIR:-/tmp}/work-inbox.XXXXXX") || exit 1
+trap 'rm -rf -- "$work"' EXIT
+trap 'exit 130' INT TERM
+mkdir "$work/parts"
+
+color=false
+[[ -t 1 && -z "${NO_COLOR:-}" ]] && color=true
+tty=false
+[[ -t 1 ]] && tty=true
+
+# Runs a call of glab or gh and keeps its output, errors and exit status under
+# the name $1. $work is no repository, so no clone's settings or remotes apply.
+ask() {
+  local name=$1 status=0
+  shift
+  (cd "$work" && NO_COLOR=1 timeout "$seconds" "$@") \
+    >"$work/$name.out" 2>"$work/$name.err" </dev/null || status=$?
+  echo "$status" >"$work/$name.status"
+}
+
+# Prints the call $1 as JSON: { status, err, docs }. A paginated answer is
+# several documents; anything that is not JSON leaves docs empty.
+answer() {
+  local docs
+  docs=$(jq -cs . "$work/$1.out" 2>/dev/null) || docs='[]'
+  jq -cn --argjson status "$(cat "$work/$1.status" 2>/dev/null || echo 0)" \
+    --rawfile err <(cat "$work/$1.err" 2>/dev/null) \
+    --slurpfile docs <(echo "$docs") \
+    '{ status: $status, err: $err, docs: $docs[0] }'
+}
+
+# Adds a failure that no answer describes.
+report_failure() {
+  jq -n --arg source "$1" --arg message "$2" \
+    '{ items: [], failures: [{ source: $source, message: $message }], notes: [] }' \
+    >"$work/parts/failure-$1.json"
+}
+
+# glab sends a token from these variables to every host it is pointed at, so a
+# token for one instance would leak to the others. Only stored logins count.
+unset GITLAB_TOKEN GITLAB_ACCESS_TOKEN OAUTH_TOKEN
+export GLAB_CHECK_UPDATE=false GH_NO_UPDATE_NOTIFIER=1 GH_PROMPT_DISABLED=1
+
+gitlab_query=$(<"$here/gitlab.graphql")
+github_query=$(<"$here/github.graphql")
+
+ask_gitlab() {
+  local id=$1 host=$2
+  ask "$id.mrs" glab api graphql --hostname "$host" -f query="$gitlab_query"
+  if jq -e '.data.currentUser' "$work/$id.mrs.out" >/dev/null 2>&1; then
+    ask "$id.issues" glab api --paginate --hostname "$host" \
+      'issues?scope=assigned_to_me&state=opened&non_archived=true&per_page=100'
+  fi
+  jq -n -L "$here" --arg host "$host" \
+    --slurpfile mrs <(answer "$id.mrs") --slurpfile issues <(answer "$id.issues") \
+    'include "work-inbox"; gitlab($host; $mrs[0]; $issues[0])' >"$work/parts/$id.json"
+}
+
+ask_github() {
+  local id=$1 host=$2
+  ask "$id" gh api graphql --hostname "$host" -f query="$github_query"
+  # GitHub computes mergeability only when somebody asks. The first question
+  # may get UNKNOWN; shortly after, the answer is there.
+  if grep -q '"mergeable": *"UNKNOWN"' "$work/$id.out"; then
+    sleep "${WORK_INBOX_RETRY_DELAY:-2}"
+    ask "$id.again" gh api graphql --hostname "$host" -f query="$github_query"
+    if [[ $(<"$work/$id.again.status") == 0 ]]; then
+      mv "$work/$id.again.out" "$work/$id.out"
+      mv "$work/$id.again.err" "$work/$id.err"
+      mv "$work/$id.again.status" "$work/$id.status"
+    fi
+  fi
+  jq -n -L "$here" --arg host "$host" --slurpfile answer <(answer "$id") \
+    'include "work-inbox"; github($host; $answer[0])' >"$work/parts/$id.json"
+}
+
+# Prints the config file glab uses; the order is that of glab itself.
+glab_config() {
+  local dir
+  if [[ -n "${GLAB_CONFIG_DIR:-}" ]]; then
+    echo "$GLAB_CONFIG_DIR/config.yml"
+    return
+  fi
+  for dir in "$HOME/.config" "${XDG_CONFIG_HOME:-$HOME/.config}" "$HOME/Library/Application Support"; do
+    if [[ -f "$dir/glab-cli/config.yml" ]]; then
+      echo "$dir/glab-cli/config.yml"
+      return
+    fi
+  done
+}
+
+# Starts one background job per host, except for GitLab hosts with an OAuth
+# login. Their tokens expire after two hours; glab then rewrites its whole
+# config without a lock, so two calls at once could lose a login. These hosts
+# take turns in a single job.
+ask_all_gitlab() {
+  local config hosts host oauth id=0
+  local -a in_turn=()
+  config=$(glab_config)
+  if [[ ! -f "$config" ]]; then
+    report_failure GitLab 'not logged in, run: glab auth login'
+    return
+  fi
+  # A new config lists gitlab.com even if nobody ever logged in there.
+  if ! hosts=$(yq -o=json '.hosts // {}' "$config" 2>/dev/null | jq -r '
+    to_entries[]
+    | (.value // {}) as $host
+    | select(.key != "gitlab.com" or ([$host.token, $host.user, $host.use_keyring] | any(. != null and . != "")))
+    | "\(.key) \($host.is_oauth2 | tostring)"'); then
+    report_failure GitLab "cannot read $config"
+    return
+  fi
+  if [[ -z "$hosts" ]]; then
+    report_failure GitLab 'not logged in, run: glab auth login'
+    return
+  fi
+  while read -r host oauth; do
+    id=$((id + 1))
+    if [[ "$oauth" == true ]]; then
+      in_turn+=("$id" "$host")
+    else
+      ask_gitlab "gitlab-$id" "$host" &
+    fi
+  done <<<"$hosts"
+  if (( ${#in_turn[@]} )); then
+    {
+      set -- "${in_turn[@]}"
+      while (( $# )); do
+        ask_gitlab "gitlab-$1" "$2"
+        shift 2
+      done
+    } &
+  fi
+}
+
+ask_all_github() {
+  local config hosts='' host id=0
+  config=${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}/hosts.yml
+  if [[ -f "$config" ]] && ! hosts=$(yq -o=json '. // {}' "$config" 2>/dev/null | jq -r 'keys[]'); then
+    report_failure GitHub "cannot read $config"
+    return
+  fi
+  if [[ -n "${GH_TOKEN:-${GITHUB_TOKEN:-}}" ]] && ! grep -Fxq github.com <<<"$hosts"; then
+    hosts=$(printf '%s\n' github.com ${hosts:+"$hosts"})
+  fi
+  if [[ -z "$hosts" ]]; then
+    report_failure GitHub 'not logged in, run: gh auth login'
+    return
+  fi
+  while read -r host; do
+    id=$((id + 1))
+    ask_github "github-$id" "$host" &
+  done <<<"$hosts"
+}
+
+# Fills clones with every clone below the roots, up to 7 levels deep. One
+# breadth-first pass that never descends into a clone, so working trees are not
+# walked at all. The exception is a home directory that is itself a repository.
+find_clones() {
+  local depth dir child
+  local -a level=() next
+  for dir in "${roots[@]}"; do
+    if [[ -e "$dir/.git" ]]; then
+      clones+=("$dir")
+      [[ "$dir" == "$HOME" ]] || continue
+    fi
+    level+=("$dir")
+  done
+  for ((depth = 1; depth <= 7; depth++)); do
+    next=()
+    for dir in "${level[@]}"; do
+      for child in "$dir"/*/; do
+        child=${child%/}
+        [[ -d "$child" && ! -L "$child" ]] || continue
+        case "$child" in
+          # Large, without own work, and partly guarded by macOS prompts.
+          "$HOME"/Library | "$HOME"/Applications | "$HOME"/Pictures | "$HOME"/Music | "$HOME"/Movies) continue ;;
+          "$HOME"/go/pkg | */node_modules) continue ;;
+        esac
+        if [[ -e "$child/.git" ]]; then
+          clones+=("$child")
+        else
+          next+=("$child")
+        fi
+      done
+    done
+    (( ${#next[@]} )) || return 0
+    level=("${next[@]}")
+  done
+}
+
+# Prints "2 unpushed commits on main, topic" for the clone at $1, or nothing.
+# Counted are commits on local branches that no remote-tracking branch has.
+# A branch whose upstream is gone was most likely merged and deleted there.
+unpushed_commits() {
+  local path=$1 branch=$2 ref track total
+  local -a refs=() names=()
+  while IFS=$'\x1f' read -r ref track; do
+    [[ "$track" == gone ]] || refs+=("$ref")
+  done < <(git -C "$path" for-each-ref --format='%(refname)%1f%(upstream:track,nobracket)' refs/heads)
+  [[ "$branch" == '(detached)' ]] && refs+=(HEAD)
+  (( ${#refs[@]} )) || return 0
+  total=$(git -C "$path" rev-list --count "${refs[@]}" --not --remotes 2>/dev/null) || return 0
+  # Without a remote there is nowhere to push to.
+  [[ "$total" != 0 && -n "$(git -C "$path" remote)" ]] || return 0
+  for ref in "${refs[@]}"; do
+    [[ -z "$(git -C "$path" rev-list --max-count=1 "$ref" --not --remotes)" ]] || names+=("${ref#refs/heads/}")
+  done
+  printf '%s unpushed commit%s on ' "$total" "$([[ "$total" == 1 ]] || echo s)"
+  if (( ${#names[@]} > 3 )); then
+    printf '%s branches' "${#names[@]}"
+  else
+    (IFS=, && printf '%s' "${names[*]}") | sed 's/,/, /g'
+  fi
+}
+
+# Prints one record per clone for clones() in work-inbox.jq. --no-optional-locks
+# keeps `git status` from refreshing the index of a clone that is in use.
+inspect_clones() {
+  local path common status branch changed line
+  local errors="$work/git.$BASHPID.err"
+  for path in "$@"; do
+    if ! common=$(git -C "$path" rev-parse --path-format=absolute --git-common-dir 2>"$errors") ||
+      ! status=$(git --no-optional-locks -C "$path" status --porcelain=v2 --branch --untracked-files=normal 2>"$errors"); then
+      printf 'error\x1f%s\x1f%s\x1e' "$path" "$(<"$errors")"
+      continue
+    fi
+    branch=''
+    changed=0
+    while IFS= read -r line; do
+      case "$line" in
+        '# branch.head '*) branch=${line#'# branch.head '} ;;
+        '#'* | '') ;;
+        *) changed=$((changed + 1)) ;;
+      esac
+    done <<<"$status"
+    printf 'clone\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1e' \
+      "$path" "$common" "$branch" "$changed" "$(unpushed_commits "$path" "$branch")"
+  done
+}
+
+inspect_all_clones() {
+  local i n workers=8
+  local -a clones=() share
+  find_clones
+  for ((i = 0; i < workers; i++)); do
+    share=()
+    for ((n = i; n < ${#clones[@]}; n += workers)); do
+      share+=("${clones[n]}")
+    done
+    (( ${#share[@]} )) || break
+    inspect_clones "${share[@]}" >"$work/clones.$i" </dev/null &
+  done
+  wait
+  cat "$work"/clones.* 2>/dev/null |
+    jq -Rs -L "$here" --arg home "$HOME" 'include "work-inbox"; clones($home)' >"$work/parts/local.json"
+}
+
+ask_all_gitlab
+ask_all_github
+inspect_all_clones &
+wait
+
+if ! jq -s -L "$here" --argjson all "$all" 'include "work-inbox"; merge($all)' \
+  "$work"/parts/*.json >"$work/result.json"; then
+  echo 'work-inbox: could not combine the answers' >&2
+  exit 1
+fi
+
+render() {
+  jq -r -L "$here" --argjson now "$(date +%s)" --argjson tty "$tty" --argjson color "$color" \
+    "include \"work-inbox\"; $1" "$work/result.json"
+}
+
+open_url() {
+  local opener
+  if [[ -n "${BROWSER:-}" ]]; then
+    opener=$BROWSER
+  elif [[ "$OSTYPE" == darwin* ]]; then
+    opener=open
+  else
+    opener=xdg-open
+  fi
+  if ! "$opener" "$1" </dev/null >/dev/null 2>&1; then
+    echo "work-inbox: could not open $1" >&2
+  fi
+}
+
+pick() {
+  local chosen index target
+  if [[ $(jq '.items | length' "$work/result.json") == 0 ]]; then
+    render 'listing($now; $tty; $color)'
+    return
+  fi
+  # fzf draws on the terminal itself, so colors do not depend on stdout.
+  chosen=$(color=$([[ -z "${NO_COLOR:-}" ]] && echo true || echo false) render 'choices($now; $color)' |
+    fzf --ansi --multi --no-sort --layout=reverse --delimiter='\t' --with-nth=2.. \
+      --header='Enter opens, Tab marks several') || return 0
+  while IFS=$'\t' read -r index _; do
+    target=$(jq -r --argjson i "$index" '.items[$i] | .url // .path // empty' "$work/result.json")
+    case "$target" in
+      http*) open_url "$target" ;;
+      *) printf '%s\n' "$target" ;;
+    esac
+  done <<<"$chosen"
+}
+
+jq -r '(.notes[], (.failures[] | "\(.source): \(.message)")) | "⚠ \(.)"' "$work/result.json" >&2
+
+case "$mode" in
+  j) jq . "$work/result.json" ;;
+  i) pick ;;
+  *) render 'listing($now; $tty; $color)' ;;
+esac
+
+jq -e '.failures == []' "$work/result.json" >/dev/null

@@ -12,6 +12,7 @@
     ./modules/pi.nix
     ./modules/shell.nix
     ./modules/ssh.nix
+    ./modules/work-inbox.nix
   ];
 
   home.stateVersion = homeStateVersion;

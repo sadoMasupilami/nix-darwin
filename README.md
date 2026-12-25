@@ -43,7 +43,7 @@ Wo ein Modul eingebunden wird:
 | Eingebunden von | Module |
 | --- | --- |
 | [`darwin.nix`](darwin.nix) (nur macOS, System) | `system`, `nix-settings`, `nix-gc`, `macos-defaults`, `homebrew`, `certificates` |
-| [`home.nix`](home.nix) (macOS und Linux, Benutzer) | `claude`, `claude-mods`, `glab-sync`, `nix-config-helpers`, `nix-index`, `packages`, `pi`, `shell`, `ssh` |
+| [`home.nix`](home.nix) (macOS und Linux, Benutzer) | `claude`, `claude-mods`, `glab-sync`, `nix-config-helpers`, `nix-index`, `packages`, `pi`, `shell`, `ssh`, `work-inbox` |
 | [`flake.nix`](flake.nix), nur macOS-Benutzer | `local-private-tools`, `vicinae` |
 | [`flake.nix`](flake.nix), nur Linux-Benutzer | `home-manager-base`, `linux-gc` |
 
@@ -634,6 +634,41 @@ glab-sync -d DIR GROUP
   Arbeitsbaums eines anderen Clones werden ignoriert.
 - `GITLAB_HOST` überschreibt den GitLab-Host.
 
+## Offene Arbeit aus GitLab und GitHub
+
+`work-inbox` ([`config/work-inbox/`](config/work-inbox/), auf beiden Plattformen
+installiert) zeigt, was auf einen wartet, das Dringendste zuerst: angefragte
+Reviews, eigene oder zugewiesene Merge und Pull Requests mit roter Pipeline,
+Konflikten oder offenen Diskussionen, fertige zum Mergen, eigene Entwürfe,
+zugewiesene Issues und lokale Clones mit nicht committeten oder nicht gepushten
+Änderungen.
+
+```bash
+work-inbox          # Liste; im Terminal sind die Referenzen anklickbar
+work-inbox -i       # Einträge mit fzf auswählen und im Browser öffnen
+work-inbox -j       # JSON
+work-inbox -a       # auch eigene Requests, die auf andere warten
+work-inbox -d DIR   # Clones unter DIR suchen, mehrfach möglich
+```
+
+- Gefragt wird jeder Host, bei dem `glab` oder `gh` angemeldet ist; Hostnamen
+  stehen nur in deren Konfiguration, nicht im Repository. `GITLAB_TOKEN` und
+  seine Varianten werden ignoriert, weil `glab` sie an jeden Host schicken würde.
+- Der Befehl liest nur. Er holt auch keine Commits: „nicht gepusht“ bezieht sich
+  auf den letzten Fetch. Branches, deren Upstream gelöscht wurde, gelten als
+  gemergt.
+- Antwortet ein Host nicht innerhalb von 20 Sekunden (`WORK_INBOX_TIMEOUT`) oder
+  fehlt die Anmeldung, steht das auf stderr. Der Rest erscheint trotzdem, der
+  Exitcode ist dann 1.
+- Hosts mit OAuth-Anmeldung fragt das Skript nacheinander ab. `glab` schreibt
+  beim Erneuern eines Tokens seine ganze Konfiguration ohne Sperre neu;
+  gleichzeitige Aufrufe könnten eine Anmeldung verlieren.
+- Clones sucht es ohne `-d` bis zu 7 Ebenen unter `$HOME` und `~/.config`, ohne
+  andere versteckte Ordner und ohne `~/Library`. Bei einem Clone gibt `-i` den
+  Pfad aus, statt etwas zu öffnen.
+
+`gh-dash` aus nixpkgs deckt das nicht ab: Es kennt nur GitHub.
+
 ## Claude-Code-Anweisungen
 
 [`modules/claude.nix`](modules/claude.nix) verlinkt
@@ -807,6 +842,7 @@ nix develop -c bash tests/nix-config-helpers.sh
 nix develop -c bash tests/nix-gc-recent.sh
 nix develop -c bash tests/glab-sync.sh
 nix develop -c bash tests/ssh-config-reconcile.sh
+nix develop -c bash tests/work-inbox.sh
 nix fmt -- --check
 git diff --check
 ```
@@ -822,8 +858,8 @@ meldet alle defekten Derivations in einem Lauf. Einzelne Checks:
   `warning` für alle bash- und sh-Skripte unter `config/`, `tests/` und
   `.github/hooks/`, `zsh -n` für zsh-Skripte, mit denselben Regeln wie der
   pre-commit-Hook; meldet alle Fehler eines Laufs) und `nix-config-helpers` (die
-  Testskripte `nix-config-helpers.sh`, `nix-gc-recent.sh`, `glab-sync.sh` und
-  `ssh-config-reconcile.sh`).
+  Testskripte `nix-config-helpers.sh`, `nix-gc-recent.sh`, `glab-sync.sh`,
+  `ssh-config-reconcile.sh` und `work-inbox.sh`).
 - Nur Apple Silicon: `darwin` (das komplette System), `homebrew-preflight`,
   `local-private-tools` (`tests/run-local-tools-tests.sh`),
   `qwen-meeting-runtime` und `claude-mods`.

@@ -243,7 +243,7 @@
             chmod -R +w source
             patchShebangs source/config source/tests
             cd source
-            for test in nix-config-helpers nix-gc-recent glab-sync ssh-config-reconcile; do
+            for test in nix-config-helpers nix-gc-recent glab-sync ssh-config-reconcile work-inbox; do
               if [[ ! -f "tests/$test.sh" ]]; then
                 echo "error: tests/$test.sh is missing" >&2
                 exit 1

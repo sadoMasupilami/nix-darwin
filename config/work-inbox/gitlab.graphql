@@ -1,0 +1,36 @@
+# Merge requests of the logged-in user on one GitLab instance. A page of 50 per
+# list keeps the query well below GitLab's complexity limit of 250.
+query {
+  currentUser {
+    username
+    reviewRequestedMergeRequests(state: opened, first: 50) { ...mergeRequests }
+    authoredMergeRequests(state: opened, first: 50) { ...mergeRequests }
+    assignedMergeRequests(state: opened, first: 50) { ...mergeRequests }
+  }
+}
+
+fragment mergeRequests on MergeRequestConnection {
+  pageInfo { hasNextPage }
+  nodes {
+    title
+    webUrl
+    updatedAt
+    draft
+    conflicts
+    detailedMergeStatus
+    autoMergeEnabled
+    reference(full: true)
+    resolvableDiscussionsCount
+    resolvedDiscussionsCount
+    project { archived }
+    author { username }
+    headPipeline { status }
+    userPermissions { canMerge }
+    reviewers {
+      nodes {
+        username
+        mergeRequestInteraction { reviewState approved }
+      }
+    }
+  }
+}
