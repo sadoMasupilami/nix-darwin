@@ -206,6 +206,16 @@ nix-config-apply [--gc] [--accept-zap HASH]
   weiter; ein Checkout mit lokalen Änderungen bleibt unbeschriftet. Snapshot
   und gepinntes Homebrew bleiben während des Laufs als temporäre GC-Roots
   registriert, damit eine parallel laufende Garbage Collection sie nicht löscht.
+- Vor der Bereinigungsvorschau zeigt der Preflight, und damit auch Apply, was
+  sich gegenüber der laufenden Generation ändert: mit
+  [dix](https://github.com/manic-systems/dix) alle Nix-Pakete samt Größe, danach
+  die selbst deklarierten Werkzeuge und die Homebrew-Upgrades. Ein `!` markiert
+  einen großen Versionssprung und nennt die Release Notes; für Werkzeuge wie
+  `kubectl`, `talosctl` oder `terraform` zählt dabei schon ein Minor-Release
+  (Liste in [`config/nix-config/changes.jq`](config/nix-config/changes.jq)). Bei
+  Casks gibt es keine Markierung, App-Store-Updates fehlen. Die Übersicht ist nur
+  Information: Schlägt sie fehl, erscheint ein Hinweis, Exitcode und
+  Freigabe-Hash bleiben gleich.
 - Der Preflight vergleicht deklarierte Formula-Taps mit den installierten
   Receipts, damit Alias-Konflikte vor der Aktivierung auffallen. `azd` kommt
   aus der Core-Formel `azure-dev`: Core definiert `azd` als Alias dafür, und

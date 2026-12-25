@@ -28,6 +28,7 @@ let
             --prefix PATH : ${
               lib.makeBinPath [
                 pkgs.coreutils
+                pkgs.dix
                 pkgs.jq
                 pkgs.git
                 pkgs.gnugrep

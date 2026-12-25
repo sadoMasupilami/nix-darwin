@@ -140,7 +140,10 @@ if [[ " $* " == *' flake update '* ]] && [[ -n "${FAKE_UPDATE_INPUT:-}" ]]; then
 fi
 
 if [[ " $* " == *' eval '* ]]; then
-  if [[ " $* " == *'nix-homebrew.package.version'* ]]; then
+  if [[ " $* " == *' --apply '* ]]; then
+    [[ "${FAKE_DECLARED_STATUS:-0}" == 0 ]] || exit "$FAKE_DECLARED_STATUS"
+    printf '%s\n' "$FAKE_DECLARED_TOOLS"
+  elif [[ " $* " == *'nix-homebrew.package.version'* ]]; then
     printf '%s' "${FAKE_EXPECTED_BREW_VERSION:-6.0.15}"
   else
     mode=${FAKE_BREWFILE_MODE:-complete}
@@ -148,6 +151,7 @@ if [[ " $* " == *' eval '* ]]; then
     [[ "$mode" == missing-header ]] || printf '%s\n' '# Created by `nix-darwin`'"'"'s `homebrew` module'
     [[ "$mode" == missing-chatgpt ]] || printf '%s\n' 'cask "chatgpt", trusted: true'
     [[ "$mode" == missing-minutes ]] || printf '%s\n' 'cask "silverstein/tap/minutes", trusted: true'
+    printf '%s\n' 'brew "hashicorp/tap/terraform", trusted: true'
     [[ "$mode" != nix-owned-mas ]] || printf '%s\n' 'brew "mas"'
   fi
 fi
@@ -217,6 +221,10 @@ case "${1:-} ${2:-} ${3:-}" in
     printf '%s\n' "${FAKE_CASK_LIST:-chatgpt}"
     exit "${FAKE_BREW_CASK_LIST_STATUS:-0}"
     ;;
+  'outdated --json=v2 ')
+    printf '%s\n' "${FAKE_BREW_OUTDATED:-{\}}"
+    exit "${FAKE_BREW_OUTDATED_STATUS:-0}"
+    ;;
   'bundle list --all') exit "${FAKE_BREW_BUNDLE_LIST_STATUS:-0}" ;;
   'bundle check --verbose')
     if [[ "${FAKE_BREW_CHECK_STATUS:-0}" == 1 && "${FAKE_CHECK_CRASH:-0}" != 1 ]]; then
@@ -256,6 +264,23 @@ printf 'live-brew must not be called\n' >&2
 exit 99
 EOF
 
+write_fake "$fake_bin/dix" <<'EOF'
+printf 'dix' >>"$FAKE_COMMAND_LOG"
+printf ' <%s>' "$@" >>"$FAKE_COMMAND_LOG"
+printf '\n' >>"$FAKE_COMMAND_LOG"
+if [[ "${FAKE_DIX_INTERRUPTED:-0}" == 1 ]]; then
+  # Ctrl-C reaches the whole process group; nix and dix then just fail.
+  kill -INT "$PPID"
+  exit 1
+fi
+if [[ " $* " == *' --output json '* ]]; then
+  printf '%s\n' "$FAKE_DIX_JSON"
+else
+  printf 'dix listing\n'
+fi
+exit "${FAKE_DIX_STATUS:-0}"
+EOF
+
 write_fake "$fake_bin/sudo" <<'EOF'
 set -euo pipefail
 printf 'sudo' >>"$FAKE_COMMAND_LOG"
@@ -287,6 +312,44 @@ export NIX_CONFIG_TEST_TAPS_DIR=$fixture/declarative-taps
 export NIX_CONFIG_TEST_HOMEBREW_PREFIX=$fixture/homebrew-prefix
 export FAKE_HOMEBREW_PREFLIGHT_OUT=$fake_homebrew
 export FAKE_DARWIN_SYSTEM_OUT=$fake_system
+export NIX_CONFIG_TEST_RUNNING_GENERATION=$fixture/running-generation
+mkdir "$NIX_CONFIG_TEST_RUNNING_GENERATION"
+export FAKE_DECLARED_TOOLS='[
+  {"name": "kubectl", "version": "1.38.0", "changelog": null},
+  {"name": "ripgrep", "version": "16.0.0", "changelog": "https://example.test/ripgrep"},
+  {"name": "jq", "version": "1.8.2", "changelog": "https://example.test/jq"},
+  {"name": "git", "version": "2.56.1", "changelog": null},
+  {"name": "oh-my-zsh", "version": "2027-01-02", "changelog": null},
+  {"name": "dive", "version": "0.13.1", "changelog": null}
+]'
+export FAKE_DIX_JSON='{"diffs": [
+  {"name": "dive", "status": "Added", "versions": [{"kind": "added", "version": {"name": "0.13.1", "amount": 1}}]},
+  {"name": "git", "status": "Upgraded", "versions": [
+    {"kind": "changed", "old": {"name": "2.56.0", "amount": 1}, "new": {"name": "2.56.1", "amount": 1}},
+    {"kind": "changed", "old": {"name": "2.56.0-doc", "amount": 1}, "new": {"name": "2.56.1-doc", "amount": 1}}]},
+  {"name": "jq", "status": "Upgraded", "versions": [
+    {"kind": "changed", "old": {"name": "1.8.1-bin", "amount": 1}, "new": {"name": "1.8.2-bin", "amount": 1}},
+    {"kind": "changed", "old": {"name": "1.6", "amount": 1}, "new": {"name": "1.7", "amount": 1}},
+    {"kind": "amount_changed", "version": {"name": null}, "old_amount": 1, "new_amount": 2}]},
+  {"name": "kubectl", "status": "Upgraded", "versions": [
+    {"kind": "changed", "old": {"name": "1.37.4", "amount": 1}, "new": {"name": "1.38.0", "amount": 1}}]},
+  {"name": "oh-my-zsh", "status": "Upgraded", "versions": [
+    {"kind": "changed", "old": {"name": "2026-12-04", "amount": 1}, "new": {"name": "2027-01-02", "amount": 1}}]},
+  {"name": "openssl", "status": "Upgraded", "versions": [
+    {"kind": "changed", "old": {"name": "3.6.0", "amount": 1}, "new": {"name": "4.0.0", "amount": 1}}]},
+  {"name": "ripgrep", "status": "Upgraded", "versions": [
+    {"kind": "changed", "old": {"name": "15.2.0", "amount": 1}, "new": {"name": "16.0.0", "amount": 1}}]}
+]}'
+export FAKE_BREW_OUTDATED='{
+  "formulae": [
+    {"name": "hashicorp/tap/terraform", "installed_versions": ["1.17.3"], "current_version": "1.18.0", "pinned": false},
+    {"name": "glib", "installed_versions": ["2.86.0"], "current_version": "2.88.0", "pinned": false}
+  ],
+  "casks": [
+    {"name": "chatgpt", "installed_versions": ["1.0"], "current_version": "2.0", "pinned": false},
+    {"name": "minutes", "installed_versions": ["0.9"], "current_version": "0.10", "pinned": true}
+  ]
+}'
 fake_flake_ref="git+file://${fake_repo// /%20}"
 fake_git_ref=${fake_flake_ref//#/%23}
 fake_flake_ref=path:/nix/store/test-source
@@ -399,6 +462,112 @@ assert_before 'pinned-brew <--version>' 'pinned-brew <bundle>' "$log_file"
 assert_before 'pinned-brew <info> <--json=v2> <--formula> <--> <openssl@3>' \
   'pinned-brew <bundle>' "$log_file"
 [[ -z "$(ls -A "$fixture/tmp")" ]] || fail 'preflight left temporary files behind'
+
+# The overview compares the running generation with the snapshot's, marks big
+# steps of the declared tools with their release notes, and lists what Homebrew
+# would upgrade. It comes before the cleanup preview.
+reset
+NIX_CONFIG_TEST_SYSTEM=Darwin "$preflight" >"$fixture/preflight.out" 2>"$fixture/preflight.err"
+new_generation="$fixture/tmp/nix-config-changes\.[^/>]*/new-generation"
+assert_matches "^nix <build> <--out-link> <$new_generation> <--no-update-lock-file> <$fake_flake_ref#darwinConfigurations\.macos\.system>$" "$log_file"
+assert_matches "^dix <diff> <$NIX_CONFIG_TEST_RUNNING_GENERATION> <$new_generation>$" "$log_file"
+assert_before 'dix <diff>' 'pinned-brew <bundle> <cleanup>' "$log_file"
+sed -n '/^dix listing/,/^Previewing/p' "$fixture/preflight.out" >"$fixture/changes.out"
+diff -u - "$fixture/changes.out" <<'EOF' || fail 'unexpected change overview'
+dix listing
+
+Declared tools with a new version (! = big step, see the release notes):
+! kubectl    1.37.4 -> 1.38.0
+    https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.38.md
+! ripgrep    15.2.0 -> 16.0.0
+    https://example.test/ripgrep
+  dive       0.13.1 (new)
+  git        2.56.0 -> 2.56.1
+  jq         1.8.1 -> 1.8.2
+  oh-my-zsh  2026-12-04 -> 2027-01-02
+
+Homebrew upgrades during activation (! = big step, see the release notes):
+! terraform  1.17.3 -> 1.18.0
+    https://github.com/hashicorp/terraform/releases/tag/v1.18.0
+  chatgpt    1.0 -> 2.0
+
+Outdated Homebrew dependencies, upgraded once a formula needs it:
+  glib  2.86.0 -> 2.88.0
+
+Pinned in Homebrew, not upgraded:
+  minutes  0.9 -> 0.10
+
+Previewing the zap cleanup (read-only; no --force)...
+EOF
+[[ ! -s "$fixture/preflight.err" ]] || fail 'the change overview wrote to stderr'
+[[ -z "$(ls -A "$fixture/tmp")" ]] || fail 'the change overview left temporary files behind'
+
+# The same steps from two evaluations, as the weekly input update lists them.
+jq -r -L "$repo_root/config/nix-config" --argjson before '[
+  {"name": "kubectl", "version": "1.37.4"}, {"name": "ripgrep", "version": "16.0.0"},
+  {"name": "jq", "version": "1.8.1"}, {"name": "git", "version": "2.56.1"},
+  {"name": "oh-my-zsh", "version": "2027-01-02"}
+]' 'include "changes"; steps_from_declared($before) | ranked | markdown' \
+  <<<"$FAKE_DECLARED_TOOLS" >"$fixture/changes.md"
+diff -u - "$fixture/changes.md" <<'EOF' || fail 'unexpected change table'
+| | Tool | Old | New |
+| --- | --- | --- | --- |
+| ⚠️ | [kubectl](https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.38.md) | 1.37.4 | 1.38.0 |
+|  | dive | new | 0.13.1 |
+|  | [jq](https://example.test/jq) | 1.8.1 | 1.8.2 |
+EOF
+
+# Without a declared formula or cask to upgrade it says so.
+reset
+FAKE_BREW_OUTDATED='{"formulae": [], "casks": []}' NIX_CONFIG_TEST_SYSTEM=Darwin \
+  "$preflight" >"$fixture/preflight.out"
+assert_contains 'no declared formula or cask would be upgraded' "$fixture/preflight.out"
+
+# It is information only: no failure in it changes the exit status or the
+# approval hash, not even the statuses with a meaning of their own.
+approval_hash() {
+  sed -n 's/.*--accept-zap \([a-f0-9]*\)$/\1/p' "$1"
+}
+reset
+preflight_status=0
+FAKE_BREW_CLEANUP_STATUS=1 NIX_CONFIG_TEST_SYSTEM=Darwin \
+  "$preflight" >/dev/null 2>"$fixture/preflight.err" || preflight_status=$?
+[[ "$preflight_status" == 3 ]] || fail "pending cleanup returned $preflight_status instead of 3"
+expected_hash=$(approval_hash "$fixture/preflight.err")
+[[ ${#expected_hash} == 64 ]] || fail 'missing approval token'
+for failure in FAKE_DIX_STATUS=2 FAKE_DIX_STATUS=3 FAKE_DIX_JSON=junk FAKE_DECLARED_STATUS=1 \
+  FAKE_BREW_OUTDATED_STATUS=3 FAKE_BREW_OUTDATED=junk \
+  "NIX_CONFIG_TEST_RUNNING_GENERATION=$fixture/none"; do
+  for cleanup in 0:0 1:3; do
+    reset
+    preflight_status=0
+    env "$failure" "FAKE_BREW_CLEANUP_STATUS=${cleanup%:*}" NIX_CONFIG_TEST_SYSTEM=Darwin \
+      "$preflight" >"$fixture/preflight.out" 2>"$fixture/preflight.err" || preflight_status=$?
+    [[ "$preflight_status" == "${cleanup#*:}" ]] \
+      || fail "$failure changed the preflight status to $preflight_status"
+    if [[ "$failure" == NIX_CONFIG_TEST_RUNNING_GENERATION=* ]]; then
+      assert_contains 'No running generation' "$fixture/preflight.out"
+    else
+      assert_contains 'this does not affect the preflight' "$fixture/preflight.err"
+    fi
+    if [[ "$cleanup" == 1:3 && "$(approval_hash "$fixture/preflight.err")" != "$expected_hash" ]]; then
+      fail "$failure changed the approval hash"
+    fi
+  done
+done
+
+# Ctrl-C during the overview stops apply instead of only skipping the overview.
+for system in Darwin Linux; do
+  reset
+  apply_status=0
+  FAKE_DIX_INTERRUPTED=1 NIX_CONFIG_TEST_SYSTEM=$system \
+    "$apply" >/dev/null 2>&1 || apply_status=$?
+  [[ "$apply_status" == 130 ]] || fail "interrupted overview returned $apply_status instead of 130"
+  assert_contains 'dix <diff>' "$log_file"
+  assert_not_contains '<cleanup>' "$log_file"
+  assert_not_contains '<switch>' "$log_file"
+done
+[[ -z "$(ls -A "$fixture/tmp")" ]] || fail 'an interrupted run left temporary files behind'
 
 # brew's generic crash status 1 is not "dependencies missing".
 reset
@@ -563,6 +732,8 @@ NIX_CONFIG_TEST_SYSTEM=Linux "$apply" >/dev/null
 assert_contains "nix <run> <$fake_flake_ref#home-manager> <--> <switch> <--flake> <$fake_flake_ref#default>" "$log_file"
 assert_not_contains 'nix-collect-garbage' "$log_file"
 assert_not_contains 'nixpkgs#home-manager' "$log_file"
+assert_matches "^nix <build> <--out-link> <$new_generation> <--no-update-lock-file> <$fake_flake_ref#homeConfigurations\.default\.activationPackage>$" "$log_file"
+assert_contains "dix <diff> <$NIX_CONFIG_TEST_RUNNING_GENERATION>" "$log_file"
 assert_not_contains 'brew' "$log_file"
 
 # An empty cleanup preview removes nothing before the switch, and the
@@ -709,7 +880,7 @@ assert_before 'pinned-brew <bundle> <cleanup> <--all> <--zap> <--force>' 'sudo' 
 assert_before 'activate checkActivation=1' '#darwin-rebuild> <--> <switch>' "$log_file"
 # The system is built before anything is removed, so a failed build leaves the
 # approved packages installed.
-assert_before '#darwinConfigurations.macos.system>' 'pinned-brew <bundle> <cleanup> <--all> <--zap> <--force>' "$log_file"
+assert_before '/system> <--print-out-paths> <--no-update-lock-file>' 'pinned-brew <bundle> <cleanup> <--all> <--zap> <--force>' "$log_file"
 assert_count 2 'pinned-brew <bundle> <cleanup> <--all> <--zap> <--file=' "$log_file"
 assert_count 1 '<--force>' "$log_file"
 assert_not_contains 'live-brew' "$log_file"
