@@ -49,10 +49,6 @@
       url = "github:homebrew/homebrew-cask";
       flake = false;
     };
-    homebrew-silverstein-tap = {
-      url = "github:silverstein/homebrew-tap";
-      flake = false;
-    };
     # HashiCorp's official, prebuilt Terraform. nixpkgs builds Terraform
     # from source because its BSL license makes it unfree, and no public
     # binary cache serves unfree packages.
@@ -121,13 +117,7 @@
         inherit (host) homeDirectory homeStateVersion repoDirectory;
       };
 
-      # fetch-models.py imports huggingface_hub, so mypy needs it for the types.
-      mkPythonEnv =
-        pkgs:
-        pkgs.python313.withPackages (p: [
-          p.huggingface-hub
-          p.mypy
-        ]);
+      mkPythonEnv = pkgs: pkgs.python313.withPackages (p: [ p.mypy ]);
 
       mkFormatter =
         pkgs:
@@ -196,8 +186,7 @@
           }
           ''
             cd "$src"
-            mypy --strict --cache-dir="$TMPDIR/mypy" \
-              config/qwen-meeting/runtime/fetch-models.py tests/*.py
+            mypy --strict --cache-dir="$TMPDIR/mypy" tests/*.py
             touch "$out"
           '';
 
@@ -322,17 +311,14 @@
               pkgs.bash
               pkgs.coreutils
               pkgs.python313
-              pkgs.uv
-              pkgs.zsh
             ];
             src = self;
           }
           ''
             cp -R "$src" source
             chmod -R +w source
-            patchShebangs source/config/qwen-meeting source/config/raycast source/tests
+            patchShebangs source/config/raycast source/tests
             cd source
-            export UV_CACHE_DIR="$TMPDIR/uv-cache"
             bash ./tests/run-local-tools-tests.sh
             touch "$out"
           '';
@@ -443,7 +429,6 @@
               pkgs.pre-commit
               pkgs.shellcheck
               pkgs.statix
-              pkgs.uv
               pkgs.zsh
             ];
           };
@@ -476,7 +461,6 @@
 
       packages.${darwinSystem} = {
         homebrew-preflight = homebrewPreflight;
-        qwen-meeting-runtime = darwinPkgs.callPackage ./packages/qwen-meeting-runtime { };
       };
 
       checks = {
@@ -487,7 +471,6 @@
           formatting = mkFormattingCheck darwinPkgs;
           homebrew-preflight = homebrewPreflight;
           local-private-tools = mkLocalToolsCheck darwinPkgs;
-          qwen-meeting-runtime = self.packages.${darwinSystem}.qwen-meeting-runtime;
           nix-config-helpers = mkHelperTests darwinPkgs;
           nix-lint = mkNixLint darwinPkgs;
           python-types = mkPythonTypeCheck darwinPkgs;
