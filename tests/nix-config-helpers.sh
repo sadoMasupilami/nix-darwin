@@ -24,7 +24,7 @@ cat >"$fixture/flake.lock" <<'EOF'
     "homebrew-azd": { "locked": { "type": "github", "owner": "Azure", "repo": "homebrew-azd", "rev": "a000000000000000000000000000000000000001" } },
     "homebrew-cask": { "locked": { "type": "github", "owner": "homebrew", "repo": "homebrew-cask", "rev": "c000000000000000000000000000000000000001" } },
     "homebrew-core": { "locked": { "type": "github", "owner": "homebrew", "repo": "homebrew-core", "rev": "d000000000000000000000000000000000000001" } },
-    "homebrew-silverstein-tap": { "locked": { "type": "github", "owner": "silverstein", "repo": "homebrew-tap", "rev": "e000000000000000000000000000000000000001" } },
+    "homebrew-hashicorp-tap": { "locked": { "type": "github", "owner": "hashicorp", "repo": "homebrew-tap", "rev": "e000000000000000000000000000000000000001" } },
     "nix-homebrew": { "locked": { "type": "github", "owner": "zhaofengli", "repo": "nix-homebrew", "rev": "f000000000000000000000000000000000000001" } },
     "nixpkgs": { "locked": { "type": "tarball", "url": "https://example.test/nixpkgs.tar.gz" } },
     "root": {
@@ -32,7 +32,7 @@ cat >"$fixture/flake.lock" <<'EOF'
         "homebrew-azd": "homebrew-azd",
         "homebrew-cask": "homebrew-cask",
         "homebrew-core": "homebrew-core",
-        "homebrew-silverstein-tap": "homebrew-silverstein-tap",
+        "homebrew-hashicorp-tap": "homebrew-hashicorp-tap",
         "nix-homebrew": "nix-homebrew",
         "nixpkgs": "nixpkgs"
       }
@@ -150,7 +150,6 @@ if [[ " $* " == *' eval '* ]]; then
     [[ "$mode" != empty ]] || exit 0
     [[ "$mode" == missing-header ]] || printf '%s\n' '# Created by `nix-darwin`'"'"'s `homebrew` module'
     [[ "$mode" == missing-chatgpt ]] || printf '%s\n' 'cask "chatgpt", trusted: true'
-    [[ "$mode" == missing-minutes ]] || printf '%s\n' 'cask "silverstein/tap/minutes", trusted: true'
     printf '%s\n' 'brew "hashicorp/tap/terraform", trusted: true'
     [[ "$mode" != nix-owned-mas ]] || printf '%s\n' 'brew "mas"'
   fi
@@ -347,7 +346,7 @@ export FAKE_BREW_OUTDATED='{
   ],
   "casks": [
     {"name": "chatgpt", "installed_versions": ["1.0"], "current_version": "2.0", "pinned": false},
-    {"name": "minutes", "installed_versions": ["0.9"], "current_version": "0.10", "pinned": true}
+    {"name": "claudebar", "installed_versions": ["0.9"], "current_version": "0.10", "pinned": true}
   ]
 }'
 fake_flake_ref="git+file://${fake_repo// /%20}"
@@ -362,7 +361,7 @@ new_tap_rev=e1234567890abcdef00000000000000000000000
 # The Homebrew cohort comes from the lock file, not from a hand-kept list.
 reset
 NIX_CONFIG_TEST_SYSTEM=Linux "$update" homebrew
-assert_contains 'nix <flake> <update> <homebrew-azd> <homebrew-cask> <homebrew-core> <homebrew-silverstein-tap> <nix-homebrew>' "$log_file"
+assert_contains 'nix <flake> <update> <homebrew-azd> <homebrew-cask> <homebrew-core> <homebrew-hashicorp-tap> <nix-homebrew>' "$log_file"
 assert_not_contains '<nixpkgs>' "$log_file"
 assert_contains "nix <flake> <check> <--no-update-lock-file> <$fake_flake_ref>" "$log_file"
 
@@ -407,23 +406,23 @@ assert_not_contains 'preflight failed' "$fixture/update.err"
 # preflight loads its code.
 reset
 update_status=0
-FAKE_UPDATE_INPUT=homebrew-silverstein-tap FAKE_UPDATE_REV=$new_tap_rev NIX_CONFIG_TEST_SYSTEM=Linux \
+FAKE_UPDATE_INPUT=homebrew-hashicorp-tap FAKE_UPDATE_REV=$new_tap_rev NIX_CONFIG_TEST_SYSTEM=Linux \
   "$update" homebrew </dev/null >"$fixture/update.out" 2>"$fixture/update.err" || update_status=$?
 [[ "$update_status" == 1 ]] || fail "unconfirmed tap change returned $update_status instead of 1"
-assert_contains 'homebrew-silverstein-tap (silverstein/homebrew-tap): e00000000000 -> e1234567890a' "$fixture/update.err"
-assert_contains "https://github.com/silverstein/homebrew-tap/compare/$old_tap_rev...$new_tap_rev" "$fixture/update.err"
+assert_contains 'homebrew-hashicorp-tap (hashicorp/homebrew-tap): e00000000000 -> e1234567890a' "$fixture/update.err"
+assert_contains "https://github.com/hashicorp/homebrew-tap/compare/$old_tap_rev...$new_tap_rev" "$fixture/update.err"
 assert_not_contains 'homebrew-azd' "$fixture/update.err"
 assert_contains 'Stopped before the preflight' "$fixture/update.err"
 assert_contains "\"rev\": \"$new_tap_rev\"" "$fake_repo/flake.lock"
 assert_not_contains '<check>' "$log_file"
 
 reset
-printf 'y\n' | FAKE_UPDATE_INPUT=homebrew-silverstein-tap FAKE_UPDATE_REV=$new_tap_rev NIX_CONFIG_TEST_SYSTEM=Linux \
+printf 'y\n' | FAKE_UPDATE_INPUT=homebrew-hashicorp-tap FAKE_UPDATE_REV=$new_tap_rev NIX_CONFIG_TEST_SYSTEM=Linux \
   "$update" homebrew >/dev/null 2>&1
 assert_contains '<check>' "$log_file"
 
 reset
-FAKE_UPDATE_INPUT=homebrew-silverstein-tap FAKE_UPDATE_REV=$new_tap_rev NIX_CONFIG_TEST_SYSTEM=Linux \
+FAKE_UPDATE_INPUT=homebrew-hashicorp-tap FAKE_UPDATE_REV=$new_tap_rev NIX_CONFIG_TEST_SYSTEM=Linux \
   "$update" --yes homebrew </dev/null >/dev/null 2>"$fixture/update.err"
 assert_contains 'compare/' "$fixture/update.err"
 assert_contains '<check>' "$log_file"
@@ -495,7 +494,7 @@ Outdated Homebrew dependencies, upgraded once a formula needs it:
   glib  2.86.0 -> 2.88.0
 
 Pinned in Homebrew, not upgraded:
-  minutes  0.9 -> 0.10
+  claudebar  0.9 -> 0.10
 
 Previewing the zap cleanup (read-only; no --force)...
 EOF
@@ -682,8 +681,8 @@ assert_not_contains 'pinned-brew <bundle> <check>' "$log_file"
 assert_not_contains 'sudo' "$log_file"
 
 # An empty or foreign Brewfile would mark every installed package for removal,
-# and the retained casks and Nix-owned tools are fixed boundaries.
-for mode in empty missing-header missing-chatgpt missing-minutes nix-owned-mas; do
+# and the retained cask and Nix-owned tools are fixed boundaries.
+for mode in empty missing-header missing-chatgpt nix-owned-mas; do
   reset
   preflight_status=0
   FAKE_BREWFILE_MODE=$mode NIX_CONFIG_TEST_SYSTEM=Darwin \

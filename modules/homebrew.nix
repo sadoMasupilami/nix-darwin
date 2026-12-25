@@ -32,7 +32,6 @@ let
   # Vicinae has an updater as well, but turns it off for Homebrew installs.
   selfUpdatingCasks = [
     "claudebar"
-    "minutes"
   ];
 in
 {
@@ -56,14 +55,12 @@ in
 
     trust.taps = [
       "hashicorp/tap"
-      "silverstein/tap"
     ];
 
     taps = {
       "homebrew/homebrew-core" = inputs.homebrew-core;
       "homebrew/homebrew-cask" = inputs.homebrew-cask;
       "hashicorp/homebrew-tap" = inputs.homebrew-hashicorp-tap;
-      "silverstein/homebrew-tap" = inputs.homebrew-silverstein-tap;
     };
   };
 
@@ -89,10 +86,6 @@ in
       { name = "homebrew/cask"; }
       {
         name = "hashicorp/tap";
-        trusted = true;
-      }
-      {
-        name = "silverstein/tap";
         trusted = true;
       }
     ];
@@ -150,14 +143,11 @@ in
       "azure-cli"
       "blender"
       "codex"
-      # Minutes and Muesli both record meetings on-device; Muesli also covers
-      # dictation. qwen-meeting does not record, it re-transcribes existing
-      # recordings into ~/Documents/Muesli-Transcripts.
-      "silverstein/tap/minutes"
       "visual-studio-code"
       "slack"
       "tigervnc"
       "ollamac"
+      # Records and transcribes meetings on-device, and covers dictation.
       "muesli"
       # Quotas across several coding assistants, including Codex; the
       # usage-meter mod only covers Claude Code's status line.
@@ -259,10 +249,6 @@ in
     {
       assertion = builtins.elem "chatgpt" caskNames;
       message = "The Homebrew manifest must retain the chatgpt cask.";
-    }
-    {
-      assertion = builtins.elem "silverstein/tap/minutes" caskNames;
-      message = "The Homebrew manifest must retain the Minutes cask.";
     }
     {
       assertion = lib.all (cask: builtins.elem cask (map baseNameOf caskNames)) selfUpdatingCasks;
