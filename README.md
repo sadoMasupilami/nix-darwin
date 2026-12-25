@@ -901,7 +901,8 @@ Der wöchentliche Frühwarnlauf „Flake input update“
 läuft montags um 05:17 UTC und manuell. Er aktualisiert im Runner alle
 Flake-Inputs außer den `homebrew-*`-Taps, committet nichts und führt dieselben
 Checks mit dem aktualisierten Lock aus. Die Job-Zusammenfassung zeigt, welche
-Inputs sich bewegt haben. Echte Updates laufen weiterhin über
+Inputs sich bewegt haben und welche deklarierten macOS-Werkzeuge dadurch eine
+neue Version bekämen, mit Links zu den Release Notes. Echte Updates laufen weiterhin über
 `nix-config-update` mit lokalem Preflight. Die Taps sind ausgenommen, weil nur
 der lokale Preflight gegen `/opt/homebrew` sie beurteilen kann; `nix-homebrew`
 selbst wird mit aktualisiert. Auch hier wird macOS nur ausgewertet. GitHub deaktiviert geplante Workflows eines
