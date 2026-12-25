@@ -612,6 +612,63 @@ git config --show-origin --get user.email
   [Home-Manager-Optionsübersicht](https://nix-community.github.io/home-manager/options.xhtml)
   nachschlagen.
 
+### Rückfrage in produktiven Clustern
+
+[`config/cluster-guard/cluster-guard.zsh`](config/cluster-guard/cluster-guard.zsh)
+fragt im Terminal nach, bevor `kubectl`, `helm`, `terraform`, `terragrunt` oder
+`talosctl` in einem als produktiv markierten Kontext etwas ändern. Die Frage
+nennt Befehl, Kontext und Namespace, bei talosctl Kontext und Nodes. Nur `y`,
+`yes`, `j` oder `ja` führt den Befehl aus. Die Aliase `k`, `h`, `t`, `switch`
+und die Tab-Vervollständigung bleiben, wie sie sind.
+
+Welche Kontexte produktiv sind, steht in der nicht verwalteten Datei
+`~/.config/cluster-guard/production.conf`, weil die Muster Kundennamen
+enthalten. **Ohne diese Datei wird nichts geladen und nichts ändert sich.**
+Eine Zeile besteht aus Art und Muster; `*` und `?` sind Platzhalter, Groß- und
+Kleinschreibung ist egal:
+
+```text
+# Kubernetes-Kontexte: kubectl, helm, terraform, terragrunt
+kube       *prod*
+# Talos-Kontexte: talosctl
+talos      *prod*
+# Terraform-Workspaces und Verzeichnisse samt Unterordnern
+workspace  prod*
+dir        ~/work/*/prod
+```
+
+Nach dem Anlegen der Datei eine neue Shell öffnen. Spätere Änderungen an den
+Mustern gelten für Rückfragen sofort, für die Farbe im Prompt erst in einer
+neuen Shell.
+
+- Lesende Befehle, `--help` und `--dry-run` laufen ohne Rückfrage. Bei kubectl,
+  helm, terraform und talosctl gilt jeder unbekannte Unterbefehl als ändernd,
+  auch Plugins. `kubectl exec`, `cp`, `attach` und `debug` fragen deshalb immer.
+- terraform und terragrunt fragen, wenn der aktuelle Kubernetes-Kontext, der
+  Workspace oder das Verzeichnis passt. Welche Cluster die Provider wirklich
+  ansprechen, wertet der Schutz nicht aus.
+- Der Prompt zeigt den Kubernetes-Kontext schon, sobald man `kubectl` oder
+  `helm` tippt, auch über die Aliase. Mit der Datei erscheint ein produktiver
+  Kontext oder Workspace rot, der Kontext auch bei `terraform` und `terragrunt`.
+  Den Talos-Kontext zeigt der Prompt nicht.
+- Einmal ohne Rückfrage: `command kubectl …`.
+
+Der Schutz hilft gegen Versehen, er ist keine Zugriffskontrolle. Er greift
+**nicht** bei:
+
+- Skripten, Makefiles, `xargs`, `watch`, `sudo` und allem anderen, das die
+  Programme selbst startet, auch `terragrunt exec`. Dort soll nichts auf eine
+  Antwort warten.
+- Claude Code: Dessen Shell ist nicht interaktiv, die Befehle laufen vorerst
+  ohne Rückfrage.
+- anderen Werkzeugen wie `k9s`, `oc`, `argo`, `istioctl`, `tilt` und `aws`.
+- Kontexten, auf die kein Muster passt, und Zielen, die nicht über den Kontext
+  gewählt werden, etwa `kubectl --server` oder `--cluster`.
+- `terragrunt run --all` aus einem Ordner oberhalb des produktiven, wenn nur ein
+  `dir`-Muster passt.
+- `kubectl port-forward` und `proxy`: Sie gelten als lesend, was danach darüber
+  läuft, sieht der Schutz nicht.
+
 ## GitLab-Gruppen spiegeln
 
 `glab-sync` ([`config/glab-sync/glab-sync`](config/glab-sync/glab-sync), auf
@@ -807,6 +864,7 @@ nix develop -c bash tests/nix-config-helpers.sh
 nix develop -c bash tests/nix-gc-recent.sh
 nix develop -c bash tests/glab-sync.sh
 nix develop -c bash tests/ssh-config-reconcile.sh
+nix develop -c python3 tests/test_cluster_guard.py   # braucht kubectl und talosctl
 nix fmt -- --check
 git diff --check
 ```
@@ -821,9 +879,11 @@ meldet alle defekten Derivations in einem Lauf. Einzelne Checks:
   Python-Tests müssen das bestehen), `shell` (shellcheck ab Schweregrad
   `warning` für alle bash- und sh-Skripte unter `config/`, `tests/` und
   `.github/hooks/`, `zsh -n` für zsh-Skripte, mit denselben Regeln wie der
-  pre-commit-Hook; meldet alle Fehler eines Laufs) und `nix-config-helpers` (die
+  pre-commit-Hook; meldet alle Fehler eines Laufs), `nix-config-helpers` (die
   Testskripte `nix-config-helpers.sh`, `nix-gc-recent.sh`, `glab-sync.sh` und
-  `ssh-config-reconcile.sh`).
+  `ssh-config-reconcile.sh`) und `cluster-guard`
+  (`tests/test_cluster_guard.py`: die Rückfrage in einem echten Terminal, ohne
+  Zugriff auf einen Cluster).
 - Nur Apple Silicon: `darwin` (das komplette System), `homebrew-preflight`,
   `local-private-tools` (`tests/run-local-tools-tests.sh`),
   `qwen-meeting-runtime` und `claude-mods`.

@@ -5,6 +5,7 @@
   imports = [
     ./modules/claude.nix
     ./modules/claude-mods.nix
+    ./modules/cluster-guard.nix
     ./modules/glab-sync.nix
     ./modules/nix-config-helpers.nix
     ./modules/nix-index.nix

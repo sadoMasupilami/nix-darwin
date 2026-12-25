@@ -337,6 +337,24 @@
             touch "$out"
           '';
 
+      # Uses the real kubectl and talosctl to resolve contexts, never a cluster.
+      mkClusterGuardCheck =
+        pkgs:
+        pkgs.runCommand "cluster-guard-tests"
+          {
+            nativeBuildInputs = [
+              pkgs.kubectl
+              pkgs.python313
+              pkgs.talosctl
+              pkgs.zsh
+            ];
+            src = self;
+          }
+          ''
+            PYTHONDONTWRITEBYTECODE=1 python3 "$src/tests/test_cluster_guard.py"
+            touch "$out"
+          '';
+
       # Runs the usage-meter tests and validates both linked mods with the
       # nixpkgs Claude Code, so a claude-code-playground pin update is
       # validated too. Reviewing the new hooks stays a manual step. The test
@@ -483,6 +501,7 @@
         ${darwinSystem} = {
           darwin = darwinConfiguration.system;
           claude-mods = mkClaudeModsCheck darwinPkgs;
+          cluster-guard = mkClusterGuardCheck darwinPkgs;
           evaluation = mkEvaluationCheck darwinPkgs;
           formatting = mkFormattingCheck darwinPkgs;
           homebrew-preflight = homebrewPreflight;
@@ -495,6 +514,7 @@
         };
         ${linuxSystem} = {
           activation-scripts = mkActivationScriptTests linuxPkgs;
+          cluster-guard = mkClusterGuardCheck linuxPkgs;
           evaluation = mkEvaluationCheck linuxPkgs;
           linux-home-manager = linuxHomeConfiguration.activationPackage;
           formatting = mkFormattingCheck linuxPkgs;
