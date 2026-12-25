@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Shows what an apply would change compared to the running generation: Nix
+# packages, and with a pinned brew also the Homebrew upgrades. Called by
+# nix-config-preflight for information only: a part that fails leaves a note
+# and the exit status is 0, except for 130 after Ctrl-C.
+#
+# usage: nix-config-changes FLAKE_REF [BREW BREWFILE]
+# With BREW the snapshot is compared as a nix-darwin system, otherwise as the
+# Linux Home Manager configuration.
+set -euo pipefail
+
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+flake_ref=$1
+brew_bin=${2:-}
+brewfile=${3:-}
+
+if [[ -n "$brew_bin" ]]; then
+  configuration=darwinConfigurations.macos
+  output=system
+  running=/run/current-system
+else
+  configuration=homeConfigurations.default
+  output=activationPackage
+  running=${XDG_STATE_HOME:-$HOME/.local/state}/nix/profiles/home-manager
+  [[ -e "$running" ]] || running=/nix/var/nix/profiles/per-user/${USER:-}/home-manager
+fi
+if [[ "${NIX_CONFIG_TESTING:-0}" == 1 ]]; then
+  running=${NIX_CONFIG_TEST_RUNNING_GENERATION:-$running}
+fi
+
+work_dir=$(mktemp -d "${TMPDIR:-/tmp}/nix-config-changes.XXXXXX")
+trap 'rm -rf -- "$work_dir"' EXIT
+# nix answers Ctrl-C with an ordinary error status, which would only skip a
+# part here while the user wants to stop the whole run.
+trap 'exit 130' INT
+
+mark=
+reset=
+if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
+  mark=$'\e[1;33m'
+  reset=$'\e[0m'
+fi
+
+render() {
+  jq -r -L "$script_dir" --arg mark "$mark" --arg reset "$reset" "$@"
+}
+
+nix_changes() {
+  local new="$work_dir/new-generation"
+  local tools
+  # The installed helpers bring dix along; a run from a checkout fetches it.
+  local -a dix=(dix)
+  type -P dix >/dev/null || dix=(nix shell --inputs-from "$flake_ref" 'nixpkgs#dix' -c dix)
+
+  if [[ ! -e "$running" ]]; then
+    printf 'No running generation at %s to compare with.\n' "$running"
+    return
+  fi
+  # The flake check has already built it, so this only looks up the path.
+  nix build --out-link "$new" --no-update-lock-file \
+    "$flake_ref#$configuration.$output" >/dev/null || return
+  if [[ "$running" -ef "$new" ]]; then
+    printf 'Nix: the new generation is identical to the running one.\n'
+    return
+  fi
+  "${dix[@]}" diff "$running" "$new" || return
+
+  "${dix[@]}" diff --output json "$running" "$new" >"$work_dir/dix.json" || return
+  nix eval --json --no-update-lock-file "$flake_ref#$configuration.config" \
+    --apply "$(cat -- "$script_dir/declared-tools.nix")" >"$work_dir/declared.json" || return
+  tools=$(render --slurpfile declared "$work_dir/declared.json" '
+    include "changes";
+    steps_from_dix($declared[0]) | select(. != []) | ranked | text($mark; $reset)
+  ' "$work_dir/dix.json") || return
+  if [[ -n "$tools" ]]; then
+    printf '\nDeclared tools with a new version (! = big step, see the release notes):\n%s\n' "$tools"
+  fi
+}
+
+homebrew_changes() {
+  HOMEBREW_NO_AUTO_UPDATE=1 "$brew_bin" outdated --json=v2 >"$work_dir/outdated.json" || return
+  # App Store updates are missing: mas needs the network to list them.
+  render --rawfile brewfile "$brewfile" '
+    include "changes";
+    homebrew_steps($brewfile)
+    | def group($name; $title):
+        map(select(.group == $name)) | select(. != [])
+        | "\n\($title):", (ranked | text($mark; $reset));
+      if all(.group != "declared") then "\nHomebrew: no declared formula or cask would be upgraded." else empty end,
+      group("declared"; "Homebrew upgrades during activation (! = big step, see the release notes)"),
+      group("dependency"; "Outdated Homebrew dependencies, upgraded once a formula needs it"),
+      group("pinned"; "Pinned in Homebrew, not upgraded")
+  ' "$work_dir/outdated.json"
+}
+
+printf '\nChanges compared to the running generation (information only):\n'
+nix_changes || printf 'note: could not compare the Nix packages; this does not affect the preflight.\n' >&2
+if [[ -n "$brew_bin" ]]; then
+  homebrew_changes || printf 'note: could not list the Homebrew upgrades; this does not affect the preflight.\n' >&2
+fi
+printf '\n'

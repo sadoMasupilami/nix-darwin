@@ -53,6 +53,25 @@ jobs:
             cat flake.lock
             echo 'FLAKE_LOCK_EOF'
           } >>"$GITHUB_OUTPUT"
+      # Evaluated only, so this covers the declared macOS tools, not their
+      # dependencies or sizes. An update that no longer evaluates only loses the
+      # table here; the checks below report it.
+      - name: Summarize the changed tool versions
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          declared_tools() {
+            nix eval --json "$1#darwinConfigurations.macos.config" \
+              --apply "$(<config/nix-config/declared-tools.nix)"
+          }
+          # The commit still has the lock from before the update.
+          declared_tools "git+file://$PWD?shallow=1&rev=$(git rev-parse HEAD)" >"$RUNNER_TEMP/before.json"
+          declared_tools . >"$RUNNER_TEMP/after.json"
+          jq -r -L config/nix-config --slurpfile before "$RUNNER_TEMP/before.json" '
+            include "changes";
+            steps_from_declared($before[0]) | select(. != []) | ranked
+            | "Declared macOS tools with a new version (⚠️ = big step):", "", markdown
+          ' "$RUNNER_TEMP/after.json" >>"$GITHUB_STEP_SUMMARY"
 
   checks:
     name: Checks
