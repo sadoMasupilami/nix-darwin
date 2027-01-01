@@ -54,7 +54,4 @@
   };
 
   security.pam.services.sudo_local.touchIdAuth = true;
-
-  # Minutes is launched by macOS and does not inherit the interactive shell PATH.
-  launchd.user.envVariables.MINUTES_FFMPEG = "/etc/profiles/per-user/${username}/bin/ffmpeg";
 }

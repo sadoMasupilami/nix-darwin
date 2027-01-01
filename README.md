@@ -9,7 +9,7 @@ Flake für:
 - Linux mit Home Manager,
 - Homebrew einschließlich aller Tap-Quellen,
 - Shell, Git und Kommandozeilenwerkzeuge auf beiden Plattformen,
-- lokale Qwen-Transkription, den Launcher Vicinae und den Teams-Aufruf,
+- den Launcher Vicinae und den Teams-Aufruf,
 - Claude Code (Anweisungen, Mods, `fs-claude`) und den Coding-Agenten pi.
 
 Benutzername, Plattformen, Home-Verzeichnisse, Hostname, Checkout-Pfade und
@@ -31,7 +31,7 @@ darwin.nix             nix-darwin-Einstieg (System, Homebrew, Nix, GC, Zertifika
 home.nix               Home-Manager-Einstieg für macOS und Linux
 modules/               je ein Thema pro Datei, siehe unten
 overlays/              Paketkorrekturen für nixpkgs (overlays.default)
-packages/              eigene Pakete: homebrew-preflight, qwen-meeting-runtime
+packages/              eigene Pakete: homebrew-preflight
 config/                Skripte und Dateien, die die Module installieren
 tests/                 Shell- und Python-Tests, laufen in den Flake-Checks
 .github/               CI-Workflows, Dependabot und der Shell-Lint-Hook
@@ -99,7 +99,7 @@ Benutzer und nicht über `sudo`:
 
 Er führt `nix flake check` auf dem Snapshot aus und baut damit die
 Konfiguration samt aller Checks dieses Systems. Danach wertet er ein nicht
-leeres Brewfile aus, schützt `chatgpt` und Minutes, parst alle installierten
+leeres Brewfile aus, schützt `chatgpt`, parst alle installierten
 Formeln und Casks, prüft jede deklarierte Formel und jeden deklarierten Cask
 gegen die gelockten Taps, prüft Homebrew Bundle und zeigt mit `--all --zap` die
 geplante Bereinigung ohne `--force`. Dafür verwendet er bereits das aus dem
@@ -182,12 +182,11 @@ nix-config-apply [--gc] [--accept-zap HASH]
 - `nix-config-update all` aktualisiert alle Root-Flake-Inputs und führt danach
   den Preflight aus.
 - `nix-config-update homebrew` aktualisiert `nix-homebrew` und alle
-  `homebrew-*`-Inputs aus `flake.lock` (derzeit Core, Cask sowie die Taps von
-  HashiCorp und Silverstein) als gemeinsame Gruppe und führt danach den Preflight aus.
+  `homebrew-*`-Inputs aus `flake.lock` (derzeit Core, Cask und der Tap von
+  HashiCorp) als gemeinsame Gruppe und führt danach den Preflight aus.
   Ein neuer Tap-Input mit diesem Präfix gehört automatisch zur Gruppe.
 - Ändert ein Update einen Drittanbieter-Tap (jeden `homebrew-*`-Input, der
-  nicht Homebrew selbst gehört, derzeit `hashicorp/homebrew-tap` und
-  `silverstein/homebrew-tap`), zeigt
+  nicht Homebrew selbst gehört, derzeit `hashicorp/homebrew-tap`), zeigt
   `nix-config-update` alte und neue Revision
   samt GitHub-Compare-Link und fragt `Continue with the preflight? [y/N]`, bevor
   Code aus dem Tap läuft. Ein Nein oder ein nicht interaktiver Lauf endet mit
@@ -346,7 +345,7 @@ Cask-Version für ein Upgrade und installiert sie über die selbst aktualisierte
 App, im Zweifel als Downgrade. Solche Casks stehen in `selfUpdatingCasks` in
 [`modules/homebrew.nix`](modules/homebrew.nix); die Aktivierung pinnt sie vor
 `brew bundle`, und gepinnte Casks überspringt Bundle beim Upgrade. Derzeit
-betrifft das `claudebar` und `minutes`; neue Versionen kommen dort nur noch über
+betrifft das `claudebar`; neue Versionen kommen dort nur noch über
 den Updater der App. Ein Eintrag kann entfallen, sobald der gelockte Cask
 `auto_updates true` deklariert.
 
@@ -505,7 +504,6 @@ darwinConfigurations.macos
 homeConfigurations.default
 homeConfigurations.michaelklug
 packages.aarch64-darwin.homebrew-preflight
-packages.aarch64-darwin.qwen-meeting-runtime
 apps.aarch64-darwin.darwin-rebuild
 apps.<system>.home-manager
 devShells.<system>.default
@@ -703,56 +701,6 @@ Nix-Sandbox, den Standard unter macOS. Einzeln:
 `nix flake update claude-code-playground` oder `nix-config-update all`, danach
 Preflight und Apply. Kontrolle mit `claude plugin list`.
 
-## Lokale Meeting-Transkription
-
-Auf Apple Silicon installiert Home Manager die Befehle `qwen-meeting` und
-`qwen-meeting-setup` samt unveränderlicher Python-Laufzeit im Nix Store.
-[`packages/qwen-meeting-runtime`](packages/qwen-meeting-runtime/default.nix)
-bezieht die Python-3.13-Wheels aus dem committed `uv.lock` mit ihren Hashes;
-Installation und Abhängigkeitsprüfung im Paket erfolgen offline. Nix lädt die
-Wheels beim Build. Die Wrapper referenzieren die Laufzeit ihrer Generation,
-sodass ein Rollback auch die Python-Abhängigkeiten wiederherstellt.
-
-Nur die großen Modellgewichte werden durch den ausdrücklichen Setup-Aufruf
-geladen:
-
-```bash
-qwen-meeting-setup
-```
-
-Er lädt mit der Nix-Laufzeit exakt diese Modellrevisionen:
-
-- Qwen3-ASR-1.7B: `7278e1e70fe206f11671096ffdd38061171dd6e5`
-- Qwen3-ForcedAligner-0.6B: `c7cbfc2048c462b0d63a45797104fc9db3ad62b7`
-
-Setup und Transkription verwenden denselben privaten Hugging-Face-Ort
-(`HF_HOME=~/.local/state/qwen-meeting/huggingface`, einschließlich des
-Xet-Caches), ohne Telemetrie und ohne einen gespeicherten Token zu senden.
-`~/.cache/huggingface` wird weder verwendet noch gelöscht.
-
-Eine vorhandene `~/.venvs/qwen3-asr` wird weder verändert noch entfernt und
-von den neuen Wrappern nicht mehr verwendet. Modelle und Transkripte bleiben
-außerhalb des Nix Stores. Die Modellrevisionen werden weiterhin separat durch
-Setup verwaltet; ein Runtime-Rollback lädt oder ersetzt keine Modellgewichte.
-
-Transkriptionsläufe verwenden danach nur lokale Modellpfade und
-`HF_HUB_OFFLINE=1`:
-
-```bash
-qwen-meeting "/vollständiger/Pfad/aufnahme.m4a" [auto|de|en]
-qwen-meeting --copy "/vollständiger/Pfad/aufnahme.m4a" auto
-qwen-meeting -- -aufnahme-mit-bindestrich.m4a
-```
-
-Die Spracherkennung erhält immer den absoluten Pfad; Dateinamen, die mit `-`
-beginnen, gehören hinter `--`. Der Ausgabeordner öffnet sich standardmäßig im
-Finder; `--no-open` unterdrückt das. Das Transkript wird nicht ins Terminal geschrieben und nur mit
-`--copy` in die Zwischenablage kopiert. Neue Verzeichnisse erhalten Modus
-`0700`, neue Dateien `0600`. Vorhandene unsichere Verzeichnisse werden mit
-einem Hinweis abgelehnt und nicht automatisch umgestellt. Das verwaltete
-Vokabular liegt in
-[`config/qwen-meeting/context.txt`](config/qwen-meeting/context.txt).
-
 ## Raycast, Vicinae, SuperCmd und Teams
 
 Der Teams-Aufruf ist ein Raycast-Script-Command und läuft unverändert auch in
@@ -827,16 +775,15 @@ meldet alle defekten Derivations in einem Lauf. Einzelne Checks:
 
 - Auf beiden Systemen: `evaluation`, `formatting` (nixfmt), `nix-lint` (statix
   und deadnix über alle `.nix`-Dateien), `python-types` (`mypy --strict` für
-  `config/qwen-meeting/runtime/fetch-models.py` und `tests/*.py`; neue
-  Python-Tests müssen das bestehen), `shell` (shellcheck ab Schweregrad
+  `tests/*.py`; neue Python-Tests müssen das bestehen), `shell` (shellcheck ab Schweregrad
   `warning` für alle bash- und sh-Skripte unter `config/`, `tests/` und
   `.github/hooks/`, `zsh -n` für zsh-Skripte, mit denselben Regeln wie der
   pre-commit-Hook; meldet alle Fehler eines Laufs) und `nix-config-helpers` (die
   Testskripte `nix-config-helpers.sh`, `nix-gc-recent.sh`, `glab-sync.sh` und
   `ssh-config-reconcile.sh`).
 - Nur Apple Silicon: `darwin` (das komplette System), `homebrew-preflight`,
-  `local-private-tools` (`tests/run-local-tools-tests.sh`),
-  `qwen-meeting-runtime` und `claude-mods`.
+  `local-private-tools` (`tests/run-local-tools-tests.sh`) und
+  `claude-mods`.
 - Nur Linux: `linux-home-manager` und `activation-scripts`
   (`tests/activation-scripts.sh`: der erzeugte Shell-Code der macOS-Module für
   CA-Bundles, pi, Vicinae, SSH und die Homebrew-Sperre, gegen nachgebaute
@@ -922,12 +869,6 @@ Versionsupdates für das Repository nicht deaktiviert sind.
   sind nur `cache.nixos.org` und `devenv.cachix.org` eingetragen.
 - Die macOS Application Firewall und Stealth Mode bleiben deaktiviert. Das ist
   ein bewusst akzeptiertes Restrisiko; die Konfiguration aktiviert sie nicht.
-- Minutes bleibt als Cask `silverstein/tap/minutes` erhalten. Die GUI erhält
-  weiterhin `MINUTES_FFMPEG` aus dem Nix-Benutzerprofil.
-- Minutes und Muesli bleiben beide bewusst installiert: Beide nehmen Meetings
-  lokal auf, Muesli deckt zusätzlich Diktat ab. `qwen-meeting` nimmt nicht
-  auf, sondern transkribiert vorhandene Aufnahmen nach
-  `~/Documents/Muesli-Transcripts` neu.
 - WireGuard bleibt als App-Store-App deklariert.
 - Die SSH-Reconciliation (nur macOS)
   ([`config/ssh/reconcile-ssh-config.awk`](config/ssh/reconcile-ssh-config.awk))
